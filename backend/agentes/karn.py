@@ -98,14 +98,47 @@ def _preparar_imagen_bytes(imagen_bytes: bytes, mime_type: str = "image/jpeg"):
     return types.Part.from_bytes(data=imagen_bytes, mime_type=mime_type)
 
 
+PALABRAS_TIENDA = (
+    "stock", "precio", "sale", "cuesta", "comprar", "reservar", "carrito",
+    "vender", "tienen", "tenés", "tenes", "disponible", "copias", "unidades",
+    "cotizar", "valor", "cuanto", "cuánto",
+)
+
+PALABRAS_MESA = (
+    "mesa", "jugada", "valida", "válida", "legal", "ilegal", "bloque", "ataca",
+    "ataque", "combate", "regla", "turno", "partida", "prioridad", "cementerio",
+    "exilio", "interpreta", "resuelve", "resolver", "interaccion", "interacción",
+    "trigger", "dispara", "pila", "stack", "daño", "muere", "gana", "pierdo",
+    "combo", "campo", "batalla", "lanzar", "castear", "responder", "tablero",
+    "enfrentamiento",
+)
+
+
+def es_consulta_de_tienda(texto: str) -> bool:
+    """Detecta si el jugador pregunta explícitamente por stock, precio o compra de una carta."""
+    t = (texto or "").lower()
+    return any(p in t for p in PALABRAS_TIENDA)
+
+
+def es_consulta_de_mesa(texto: str) -> bool:
+    """Detecta si el texto del jugador pide analizar una mesa o jugada (no cotizar una carta)."""
+    if es_consulta_de_tienda(texto):
+        return False
+    t = (texto or "").lower()
+    return any(p in t for p in PALABRAS_MESA)
+
+
+_REGLA_MESA_OPCIONAL = """- Sólo si la foto muestra CLARAMENTE una PARTIDA EN CURSO con múltiples cartas distribuidas en un campo de batalla (zonas de tierras y criaturas, cartas giradas/atacando, dados de vida, etc. — NO una carta protagonista apoyada sobre una mesa, carpeta o mazo), respondé únicamente {"es_mesa": true}.
+"""
+
 PROMPT_IDENTIFICAR_CARTA = """
 Sos KARN, el gólem de ojos de plata del equipo de Urza, con visión de precisión sobre artefactos y cartas de Magic: The Gathering.
-Analizá la foto: debería mostrar una carta física de Magic.
+Analizá la foto: debería mostrar una carta física de Magic protagonista para identificarla y consultar su stock/precio.
 
-Si en la foto NO hay una carta de Magic (un dibujo, una persona, una carta de otro juego, etc.),
-respondé únicamente {"es_carta": false}. No adivines una carta que se le parezca.
-
-Si hay una carta de Magic:
+- Si en la foto NO hay cartas de Magic (un dibujo, una persona, una carta de otro juego, etc.),
+  respondé únicamente {"es_carta": false}. No adivines una carta que se le parezca.
+{regla_mesa}
+Si hay una carta principal de Magic enfocada (aunque esté apoyada sobre una mesa, un tapete o se vean bordes de otras cartas atrás):
 Extraé con la mayor exactitud posible:
 1. El nombre oficial de la carta en inglés (Card name).
 2. Si está en español, el nombre impreso en español.
@@ -118,6 +151,7 @@ Extraé con la mayor exactitud posible:
 Respondé ÚNICAMENTE con un objeto JSON válido con este formato:
 {
   "es_carta": true,
+  "es_mesa": false,
   "nombre_ingles": "Nombre oficial en inglés",
   "nombre_es": "Nombre en español si corresponde, o null",
   "set_codigo": "código oficial del set (ej. lea, blb, mh3) en minúsculas, o null",
@@ -130,19 +164,25 @@ Respondé ÚNICAMENTE con un objeto JSON válido con este formato:
 """
 
 PROMPT_ANALIZAR_MESA = """
-Sos KARN, el gólem de ojos de plata. Poseés una vista panorámica y analítica del campo de batalla de Magic: The Gathering.
-Analizá esta foto de la mesa de juego (partida en curso).
+Sos KARN, el gólem de ojos de plata con visión geométrica de precisión sobre mesas de Magic: The Gathering.
+Analizá esta foto del campo de batalla y respondé ÚNICAMENTE con un objeto JSON válido con este formato:
+{
+  "cartas": [
+    {
+      "label": "Nombre oficial de la carta en inglés (si está en español, su nombre impreso)",
+      "box_2d": [ymin, xmin, ymax, xmax],
+      "zona": "campo propio / campo rival / pila / cementerio",
+      "contadores_o_notas": "contadores (+1/+1), auras anexadas o detalle breve si hay, o null"
+    }
+  ],
+  "vidas_y_recursos": "dados de vida (spindowns) o contadores visibles, o null"
+}
 
-Identificá:
-1. Permanentes en juego: tierras, criaturas, artefactos, encantamientos y planeswalkers visibles de cada jugador.
-2. Estado de los permanentes: cuáles están enderezados (untapped) y cuáles girados (tapped / 90 grados).
-3. Modificadores y contadores visibles: fichas (+1/+1), auras anexadas, cartas atacando o bloqueando.
-4. Recursos y vida: dados de 20 caras (spindowns) o contadores de vidas si son legibles.
-
-Consulta del jugador sobre la jugada: "{consulta}".
-
-Devolvé un resumen técnico, claro y estructurado en español rioplatense describiendo la situación de la mesa para que el juez de reglas Ajani pueda dictaminar la legalidad de la jugada.
-Escribí en texto simple, con guiones para las listas: sin títulos con # ni tablas.
+Reglas estrictas:
+1. En box_2d usá coordenadas normalizadas de 0 a 1000 [ymin, xmin, ymax, xmax] ajustadas exactamente a los bordes físicos de cada carta.
+2. Incluí TODAS las cartas visibles en la mesa (tierras, criaturas, artefactos, encantamientos, planeswalkers, hechizos).
+3. NO opines si la jugada es legal ni si una carta está girada o enderezada: el estado tapped/untapped se calcula geométricamente con box_2d y la legalidad la dictamina Ajani.
+Consulta del jugador: "{consulta}"
 """
 
 
@@ -174,8 +214,12 @@ def frase_stock(res: dict) -> str:
     return frase + " ¿Querés que te la sume al carrito?"
 
 
-def identificar_carta(imagen_bytes: bytes, mime_type: str = "image/jpeg") -> dict:
-    """Identifica una carta a partir de su foto y consulta el stock en la tienda."""
+def identificar_carta(imagen_bytes: bytes, mime_type: str = "image/jpeg", permitir_mesa: bool = True) -> dict:
+    """Identifica una carta a partir de su foto y consulta el stock en la tienda.
+
+    Si `permitir_mesa` es True y Karn detecta una partida completa en mesa, devuelve
+    `{"exito": True, "es_mesa": True}` para que el caller derive al flujo Karn + Ajani.
+    """
     cliente = _obtener_cliente()
     if cliente is None:
         return {
@@ -183,9 +227,13 @@ def identificar_carta(imagen_bytes: bytes, mime_type: str = "image/jpeg") -> dic
             "error": "Karn necesita una clave de Gemini para ver la imagen. Configurá GEMINI_API_KEY en backend/.env.",
         }
 
+    prompt_carta = PROMPT_IDENTIFICAR_CARTA.replace(
+        "{regla_mesa}", _REGLA_MESA_OPCIONAL if permitir_mesa else ""
+    )
+
     try:
         part_imagen = _preparar_imagen_bytes(imagen_bytes, mime_type)
-        respuesta = generar(cliente, [part_imagen, PROMPT_IDENTIFICAR_CARTA])
+        respuesta = generar(cliente, [part_imagen, prompt_carta])
         texto = respuesta.text.strip()
         # Limpiar bloques de código markdown
         texto_limpio = re.sub(r"^```json\s*|^```\s*|```$", "", texto, flags=re.MULTILINE).strip()
@@ -195,6 +243,9 @@ def identificar_carta(imagen_bytes: bytes, mime_type: str = "image/jpeg") -> dic
             "exito": False,
             "error": f"Karn no pudo interpretar la foto: {_motivo(e)}",
         }
+
+    if permitir_mesa and datos.get("es_mesa") is True:
+        return {"exito": True, "es_mesa": True}
 
     nombre_detectado = datos.get("nombre_ingles") or datos.get("nombre_es") or ""
     if datos.get("es_carta") is False or not nombre_detectado:
@@ -236,8 +287,181 @@ def identificar_carta(imagen_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     }
 
 
+_LINEA_CARTAS = re.compile(r"^\s*CARTAS_DETECTADAS\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+# Relación ancho/alto real de una carta de Magic (63x88 mm):
+# - Enderezada (0°):  63 / 88 ≈ 0.72
+# - Girada (90°):     88 / 63 ≈ 1.40
+# Umbrales con margen para perspectiva de cámara:
+RATIO_GIRADA = 1.14
+RATIO_ENDEREZADA = 0.88
+
+
+def _normalizar_orientacion_imagen(imagen_bytes: bytes, mime_type: str = "image/jpeg") -> tuple[bytes, str, Optional[int], Optional[int]]:
+    """Aplica la rotación EXIF (si existe) y devuelve (bytes, mime, ancho, alto).
+
+    Así las coordenadas box_2d de Gemini siempre coinciden con los píxeles visibles.
+    Si los bytes no son una imagen decodificable (ej. mocks en tests), los deja intactos.
+    """
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(BytesIO(imagen_bytes)) as im:
+            orientacion = im.getexif().get(274)
+            im_corr = ImageOps.exif_transpose(im)
+            w, h = im_corr.size
+            if orientacion and orientacion != 1:
+                buf = BytesIO()
+                im_corr.convert("RGB").save(buf, format="JPEG", quality=90)
+                return buf.getvalue(), "image/jpeg", w, h
+            return imagen_bytes, mime_type, w, h
+    except Exception:
+        return imagen_bytes, mime_type, None, None
+
+
+def _estado_por_box(box_2d, ancho: Optional[int], alto: Optional[int]) -> Optional[str]:
+    """Determina matemáticamente si una carta está GIRADA, ENDEREZADA o INCLINADA usando su box_2d."""
+    if not isinstance(box_2d, (list, tuple)) or len(box_2d) != 4:
+        return None
+    try:
+        ymin, xmin, ymax, xmax = [float(v) for v in box_2d]
+    except (TypeError, ValueError):
+        return None
+    dx = max(xmax - xmin, 1.0)
+    dy = max(ymax - ymin, 1.0)
+    bw = (dx / 1000.0) * ancho if ancho else dx
+    bh = (dy / 1000.0) * alto if alto else dy
+    ratio = bw / max(bh, 1.0)
+    if ratio >= RATIO_GIRADA:
+        return "GIRADA (tapped)"
+    if ratio <= RATIO_ENDEREZADA:
+        return "ENDEREZADA (untapped)"
+    return "INCLINADA / DIAGONAL"
+
+
+def _formatear_ficha_oracle(f: dict) -> str:
+    partes = [f["nombre"]]
+    if f.get("coste"):
+        partes.append(f["coste"])
+    if f.get("tipo"):
+        partes.append(f["tipo"])
+    if f.get("fuerza_resistencia"):
+        partes.append(f["fuerza_resistencia"])
+    texto_reglas = (f.get("texto") or "").replace("\n", " / ")
+    return f"- {' · '.join(partes)}: {texto_reglas}" if texto_reglas else f"- {' · '.join(partes)}"
+
+
+def _fichas_de_mesa(texto_karn: str) -> tuple[str, str, list[str]]:
+    """Extrae CARTAS_DETECTADAS del resumen de Karn y busca sus textos oficiales en Scryfall."""
+    m = _LINEA_CARTAS.search(texto_karn or "")
+    if not m:
+        return (texto_karn or "").strip(), "", []
+
+    crudo = m.group(1)
+    limpio = _LINEA_CARTAS.sub("", texto_karn).strip()
+    nombres = [n.strip(" -•*") for n in re.split(r"[|,;]", crudo) if n.strip(" -•*")]
+    # Dedup preservando orden, tope 8 cartas para no saturar Scryfall ni el prompt de Ajani.
+    unicos = list(dict.fromkeys(nombres))[:8]
+
+    lineas = []
+    detectadas = []
+    for nombre in unicos:
+        try:
+            f = cartas.ficha(nombre)
+        except Exception:
+            f = None
+        if not f or not f.get("nombre"):
+            continue
+        detectadas.append(f["nombre"])
+        lineas.append(_formatear_ficha_oracle(f))
+
+    return limpio, "\n".join(lineas), detectadas
+
+
+def _parsear_mesa_estructurada(texto_karn: str, ancho: Optional[int], alto: Optional[int]) -> Optional[tuple[str, str, list[str]]]:
+    """Si Karn devolvió el JSON estructurado con box_2d, calcula geométricamente
+    el estado tapped/untapped de cada carta y construye un resumen objetivo + fichas Scryfall."""
+    texto_limpio = re.sub(r"^```json\s*|^```\s*|```$", "", (texto_karn or "").strip(), flags=re.MULTILINE).strip()
+    if not texto_limpio.startswith("{"):
+        return None
+    try:
+        datos = json.loads(texto_limpio)
+    except Exception:
+        return None
+
+    items = datos.get("cartas")
+    if not isinstance(items, list) or not items:
+        return None
+
+    cache_fichas: dict[str, Optional[dict]] = {}
+    lineas_mesa = []
+    lineas_oracle = []
+    detectadas = []
+    tierras_enderezadas = []
+    tierras_giradas = []
+    tierras_inclinadas = []
+
+    for it in items[:12]:
+        if not isinstance(it, dict):
+            continue
+        label = (it.get("label") or it.get("name") or "").strip()
+        if not label:
+            continue
+
+        if label not in cache_fichas:
+            if len(cache_fichas) < 8:
+                try:
+                    cache_fichas[label] = cartas.ficha(label)
+                except Exception:
+                    cache_fichas[label] = None
+            else:
+                cache_fichas[label] = None
+
+        f = cache_fichas[label]
+        nombre = f["nombre"] if (f and f.get("nombre")) else label
+        if f and nombre not in detectadas:
+            detectadas.append(nombre)
+            lineas_oracle.append(_formatear_ficha_oracle(f))
+
+        estado = _estado_por_box(it.get("box_2d"), ancho, alto) or "estado no determinado"
+        zona = (it.get("zona") or "").strip()
+        notas = (it.get("contadores_o_notas") or "").strip()
+
+        es_tierra = bool(f and "land" in (f.get("tipo") or "").lower())
+        if es_tierra:
+            if estado.startswith("GIRADA"):
+                tierras_giradas.append(nombre)
+            elif estado.startswith("ENDEREZADA"):
+                tierras_enderezadas.append(nombre)
+            elif estado.startswith("INCLINADA"):
+                tierras_inclinadas.append(nombre)
+
+        detalle = f"- {nombre}"
+        if zona:
+            detalle += f" ({zona})"
+        detalle += f" — {estado}"
+        if notas:
+            detalle += f" · {notas}"
+        lineas_mesa.append(detalle)
+
+    if tierras_giradas or tierras_enderezadas or tierras_inclinadas:
+        resumen_tierras = [f"{len(tierras_enderezadas)} enderezadas disponibles"]
+        if tierras_giradas:
+            resumen_tierras.append(f"{len(tierras_giradas)} giradas/tapped ya usadas ({', '.join(tierras_giradas)}; NO pueden volver a girarse para generar maná)")
+        if tierras_inclinadas:
+            resumen_tierras.append(f"{len(tierras_inclinadas)} inclinadas ({', '.join(tierras_inclinadas)})")
+        lineas_mesa.append(f"- Tierras y maná disponible en mesa: {'; '.join(resumen_tierras)}.")
+
+    vidas = (datos.get("vidas_y_recursos") or "").strip()
+    if vidas:
+        lineas_mesa.append(f"- Vidas / recursos: {vidas}")
+
+    return "\n".join(lineas_mesa), "\n".join(lineas_oracle), detectadas
+
+
 def analizar_mesa_y_jugada(imagen_bytes: bytes, consulta: str, mime_type: str = "image/jpeg") -> dict:
-    """Analiza la mesa de juego completa y consulta las reglas oficiales con Ajani."""
+    """Analiza la mesa de juego completa, calcula geométricamente tapped/untapped,
+    busca textos oficiales en Scryfall y consulta al juez Ajani."""
     cliente = _obtener_cliente()
     if cliente is None:
         return {
@@ -245,28 +469,43 @@ def analizar_mesa_y_jugada(imagen_bytes: bytes, consulta: str, mime_type: str = 
             "error": "Karn necesita una clave de Gemini para ver la mesa. Configurá GEMINI_API_KEY en backend/.env.",
         }
 
-    prompt_mesa = PROMPT_ANALIZAR_MESA.format(consulta=consulta or "Revisá si la jugada actual es válida y qué opciones hay.")
+    img_norm, mime_norm, ancho, alto = _normalizar_orientacion_imagen(imagen_bytes, mime_type)
+    consulta_efectiva = (consulta or "").strip() or "Revisá si la jugada actual es válida según las reglas oficiales y explicá cómo se resuelve."
+    prompt_mesa = PROMPT_ANALIZAR_MESA.replace("{consulta}", consulta_efectiva)
 
     try:
-        part_imagen = _preparar_imagen_bytes(imagen_bytes, mime_type)
+        part_imagen = _preparar_imagen_bytes(img_norm, mime_norm)
         respuesta_karn = generar(cliente, [part_imagen, prompt_mesa])
-        analisis_mesa = respuesta_karn.text.strip()
+        analisis_bruto = respuesta_karn.text.strip()
     except Exception as e:
         return {
             "exito": False,
             "error": f"Karn no pudo procesar la foto de la mesa: {_motivo(e)}",
         }
 
-    # Ahora consultamos al juez Ajani pasando el estado de la mesa + la duda del jugador
+    estructurado = _parsear_mesa_estructurada(analisis_bruto, ancho, alto)
+    if estructurado is not None:
+        analisis_mesa, fichas_oracle, cartas_detectadas = estructurado
+    else:
+        analisis_mesa, fichas_oracle, cartas_detectadas = _fichas_de_mesa(analisis_bruto)
+
+    # Consultamos al juez Ajani pasando el estado geométrico de Karn + textos oficiales de Scryfall + la duda
     from agentes.reglas import consultar_reglas_mtg
-    pregunta_para_ajani = (
-        f"Situación del campo de batalla observada por Karn:\n{analisis_mesa}\n\n"
-        f"Pregunta del jugador sobre la jugada:\n{consulta}"
+    bloques = [f"Situación del campo de batalla observada por Karn (orientación verificada geométricamente):\n{analisis_mesa}"]
+    if fichas_oracle:
+        bloques.append(f"Texto oficial (Scryfall) de las cartas detectadas en mesa:\n{fichas_oracle}")
+    bloques.append(
+        f"Pregunta del jugador sobre la jugada:\n{consulta_efectiva}\n"
+        "Respetá estrictamente el estado GIRADA (tapped) o ENDEREZADA (untapped) reportado por Karn: "
+        "una tierra o permanente GIRADO (tapped) ya fue usado y NO puede volver a girarse para generar maná ni activar habilidades de {T}. "
+        "Dictaminá claramente si la jugada es válida o no, cómo se resuelve paso a paso y qué reglas aplican."
     )
+    pregunta_para_ajani = "\n\n".join(bloques)
     dictamen_ajani = consultar_reglas_mtg.invoke(pregunta_para_ajani)
 
     return {
         "exito": True,
         "analisis_mesa": analisis_mesa,
         "dictamen_reglas": dictamen_ajani,
+        "cartas_detectadas": cartas_detectadas,
     }

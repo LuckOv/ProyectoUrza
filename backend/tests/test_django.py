@@ -189,6 +189,97 @@ def test_gemini_reintenta_y_cambia_de_modelo(monkeypatch, fallas, usados):
     assert modelos == [karn.MODELOS[i] for i in usados]
 
 
+def test_foto_de_mesa_sin_palabras_clave_auto_detecta_y_consulta_ajani(web, monkeypatch):
+    """Si el jugador manda una foto de mesa sin decir 'mesa'/'jugada', Karn la detecta
+    visualmente (es_mesa: true), trae los textos oficiales de Scryfall y consulta a Ajani."""
+    respuestas = [
+        '{"es_mesa": true}',
+        "- Jugador A: Get Lost en pila apuntando a Blind Seer.\nCARTAS_DETECTADAS: Get Lost | Blind Seer",
+    ]
+    preguntas_ajani = []
+
+    class Gemini:
+        class models:
+            @staticmethod
+            def generate_content(model, contents):
+                return type("R", (), {"text": respuestas.pop(0)})()
+
+    class Juez:
+        @staticmethod
+        def invoke(pregunta):
+            preguntas_ajani.append(pregunta)
+            return "La jugada es válida según la regla 601.2."
+
+    monkeypatch.setattr(karn, "_obtener_cliente", lambda: Gemini)
+    monkeypatch.setattr(karn, "_preparar_imagen_bytes", lambda img, mime: img)
+    monkeypatch.setattr("agentes.reglas.consultar_reglas_mtg", Juez)
+
+    r = web.post("/chat", json={"thread_id": "mesa_auto", "texto": "¿qué pasa acá?", "imagen_base64": _foto(0.01)}).json()
+    assert not r.get("error")
+    assert r["agentes"] == ["Karn", "Ajani"]
+    assert "601.2" in r["texto"] and "CARTAS_DETECTADAS" not in r["texto"]
+    assert len(preguntas_ajani) == 1
+    assert "Get Lost" in preguntas_ajani[0] and "Texto oficial (Scryfall)" in preguntas_ajani[0]
+
+
+def test_es_consulta_de_mesa_frases_naturales():
+    assert karn.es_consulta_de_mesa("interpreta esta jugada")
+    assert karn.es_consulta_de_mesa("¿quién gana el combate?")
+    assert karn.es_consulta_de_mesa("¿cómo se resuelve esto?")
+    assert not karn.es_consulta_de_mesa("¿tenés esta carta en stock?")
+    assert not karn.es_consulta_de_mesa("¿puedo comprar esta carta?")
+    assert not karn.es_consulta_de_mesa("¿tienen esta carta en stock para mi partida?")
+    assert not karn.es_consulta_de_mesa("")
+    assert karn.es_consulta_de_tienda("¿tienen esta carta en stock?")
+    assert karn.es_consulta_de_tienda("¿cuánto sale?")
+    assert not karn.es_consulta_de_tienda("¿es válida esta jugada?")
+
+
+def test_foto_consulta_de_stock_nunca_deriva_a_ajani(web, monkeypatch):
+    """Si el jugador pregunta explícitamente por stock/precio, jamás debe mandar a Ajani."""
+    alta(web, "Get Lost", cantidad=2, precio=3)
+    prompts = []
+
+    class Gemini:
+        class models:
+            @staticmethod
+            def generate_content(model, contents):
+                prompts.append(contents[1])
+                return type("R", (), {"text": '{"es_carta": true, "nombre_ingles": "Get Lost", "grado": "Sin graduar"}'})()
+
+    monkeypatch.setattr(karn, "_obtener_cliente", lambda: Gemini)
+    monkeypatch.setattr(karn, "_preparar_imagen_bytes", lambda img, mime: img)
+
+    r = web.post("/chat", json={"thread_id": "stk", "texto": "¿tienen esta carta en stock?", "imagen_base64": _foto(0.01)}).json()
+    assert not r.get("error")
+    assert r["agentes"] == ["Karn", "Tibalt"]
+    assert "Get Lost" in r["texto"] and "2 unidades" in r["texto"]
+    assert "es_mesa" not in prompts[0] or "PARTIDA EN CURSO" not in prompts[0]
+
+
+def test_geometria_box_2d_detecta_giradas_y_enderezadas():
+    # Imagen 1024x575 (como una foto horizontal de celular)
+    # Tierra acostada (271x194 px -> ratio 1.40) => GIRADA
+    assert karn._estado_por_box([599, 517, 936, 782], 1024, 575) == "GIRADA (tapped)"
+    # Carta vertical (180x255 px -> ratio 0.71) => ENDEREZADA
+    assert karn._estado_por_box([100, 200, 543, 376], 1024, 575) == "ENDEREZADA (untapped)"
+    # Carta en diagonal (~317x289 px -> ratio 1.10) => INCLINADA
+    assert karn._estado_por_box([43, 332, 545, 642], 1024, 575) == "INCLINADA / DIAGONAL"
+
+
+def test_tool_use_failed_reintenta_y_no_muestra_json_crudo(web, guion):
+    err = Exception("Error code: 400 - {'error': {'code': 'tool_use_failed', 'message': \"attempted to call tool 'sugerirCartasMazo'\"}}")
+    # Caso 1: falla una vez con camelCase y se recupera en el reintento transparente
+    guion += [err, "Para tu mazo te recomiendo Llanowar Elves."]
+    r1 = web.post("/chat", json={"thread_id": "retry_ok", "texto": "recomendaciones para mi deck"}).json()
+    assert not r1.get("error") and "Llanowar Elves" in r1["texto"]
+
+    # Caso 2: falla dos veces seguidas -> mensaje amigable sin JSON ni XML crudo
+    guion += [err, err]
+    r2 = web.post("/chat", json={"thread_id": "retry_fail", "texto": "recomendaciones para mi deck"}).json()
+    assert r2.get("error") and "{" not in r2["error"] and "tool_use_failed" not in r2["error"]
+
+
 # --- Telegram ---------------------------------------------------------------------
 
 def test_telegram_foto_de_mesa(web, telegram, monkeypatch):

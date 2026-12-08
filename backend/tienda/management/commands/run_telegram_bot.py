@@ -432,7 +432,8 @@ class Command(BaseCommand):
             telegram_notif.enviar_mensaje(chat_id, texto_respuesta)
 
         except Exception as e:
-            telegram_notif.enviar_mensaje(chat_id, f"Hubo un error al procesar tu consulta con Urza: {e}")
+            from agentes.agent_sales import mensaje_error_amigable
+            telegram_notif.enviar_mensaje(chat_id, mensaje_error_amigable(e))
 
     def procesar_foto(self, chat_id: int | str, photos: list, caption: str, user_name: str):
         # Tomar la foto de mayor tamaño
@@ -448,9 +449,22 @@ class Command(BaseCommand):
 
         img_bytes, mime = descarga
 
-        # Discriminar según el texto del pie de foto si es una mesa de juego o una carta
-        palabras_mesa = {"mesa", "jugada", "regla", "ataque", "valida", "válida", "bloqueo", "prioridad", "puedo", "cementerio"}
-        es_mesa = any(p in caption.lower() for p in palabras_mesa)
+        # Discriminar por texto o detección visual de Karn si es una mesa de juego o una sola carta
+        es_tienda = karn.es_consulta_de_tienda(caption)
+        es_mesa = karn.es_consulta_de_mesa(caption)
+        res_carta = None
+
+        if not es_mesa:
+            res_carta = (
+                karn.identificar_carta(img_bytes, mime, permitir_mesa=False)
+                if es_tienda
+                else karn.identificar_carta(img_bytes, mime)
+            )
+            if not res_carta.get("exito"):
+                telegram_notif.enviar_mensaje(chat_id, f"Karn no pudo identificar la carta: {res_carta.get('error', 'Imagen poco clara.')}")
+                return
+            if not es_tienda and res_carta.get("es_mesa"):
+                es_mesa = True
 
         if es_mesa:
             res_mesa = karn.analizar_mesa_y_jugada(img_bytes, caption or "¿Qué jugadas son válidas?", mime)
@@ -467,12 +481,6 @@ class Command(BaseCommand):
             self.recordar_foto(chat_id, caption, mensaje)
 
         else:
-            # Identificación de carta y stock
-            res_carta = karn.identificar_carta(img_bytes, mime)
-            if not res_carta.get("exito"):
-                telegram_notif.enviar_mensaje(chat_id, f"Karn no pudo identificar la carta: {res_carta.get('error', 'Imagen poco clara.')}")
-                return
-
             nombre = res_carta["nombre"]
             edicion = res_carta["edicion"] or "edición sin identificar"
             grado = res_carta.get("grado", "Sin graduar")

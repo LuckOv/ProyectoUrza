@@ -82,6 +82,9 @@ C. Llamá a iniciar_propuesta con lo que el jugador ya dijo (carta, grado, preci
 D. Aunque te diga el nombre de la carta, pedile que la busque y la elija en esa lista para mayor precisión (edición exacta).
 E. Nombre, apellido y mail son OBLIGATORIOS: si falta alguno, pedíselo. Nunca digas que la propuesta quedó enviada: se envía recién cuando el jugador completa y manda el formulario. Aclarale que la revisamos y le respondemos por mail (hablá como la tienda: "te respondemos", nunca "el vendedor te responde"); no prometas que la tienda la va a comprar ni a qué precio.
 
+FOTOS E IMÁGENES (KARN):
+F. SÍ podés recibir fotos e imágenes en este chat (tanto en la web como en Telegram): las procesa automáticamente KARN y, si es una foto de mesa de juego o jugada, Karn la analiza junto al juez AJANI para dictaminar si es válida. NUNCA digas que no podés ver fotos ni imágenes. Si el jugador avisa que te va a mandar una foto o pregunta si puede enviarla, invitalo a mandarla tranquilo (aclarando qué quiere consultar o qué jugada quiere revisar).
+
 FLUJO DE COMPRA (no hay cuentas de usuario: todo se hace por este chat):
 10. Cuando el jugador diga que quiere comprar, llevar o reservar una carta, llamá a agregar_al_carrito (si no dice cuántas, es 1). Si la herramienta devuelve varias variantes (set o grado, ej. "Sin graduar" o "PSA 10"), mostrale las opciones con su precio y preguntale cuál quiere; después llamala de nuevo con variante_id. Si no hay stock suficiente, avisale y no insistas.
 11. Después de agregar algo, preguntale SIEMPRE si quiere sumar algo más o si ya quiere dar por finalizada la compra.
@@ -102,7 +105,7 @@ Los precios en pesos van siempre como "ARS$ 1.500", igual que los devuelven las 
 nunca "$" solo, que se confunde con dólares.
 
 IMPORTANTE SOBRE HERRAMIENTAS:
-- Solo llamá a las herramientas provistas explícitamente en el catálogo con su nombre exacto en snake_case (ej: consultar_precio_cardmarket, consultar_stock_local, consultar_datos_carta, consultar_reglas_mtg, consultar_lore_mtg). NUNCA inventes nombres de herramientas como 'consultapricecardmarket' o 'check_price'.
+- Solo llamá a las herramientas provistas explícitamente en el catálogo con su nombre exacto en snake_case (ej: consultar_precio_cardmarket, consultar_stock_local, consultar_datos_carta, consultar_reglas_mtg, consultar_lore_mtg, sugerir_cartas_mazo, listar_cartas_disponibles, agregar_al_carrito, ver_carrito, quitar_del_carrito, confirmar_compra, iniciar_propuesta). NUNCA uses camelCase ni inventes nombres como 'sugerirCartasMazo' o 'consultapricecardmarket'.
 """
 
 
@@ -168,7 +171,43 @@ def _recortar(mensajes: list) -> list:
     return mensajes[ultimos[-1]:] if ultimos else mensajes[-MAX_MENSAJES:]
 
 
+_NOMBRES_TOOLS = ", ".join(t.name for t in lista_tools)
+
+
+def _es_error_tool_invalida(e: Exception) -> bool:
+    txt = str(e).lower()
+    return "tool_use_failed" in txt or "tool call validation failed" in txt or "toolusefailed" in txt
+
+
+def mensaje_error_amigable(e: Exception) -> str:
+    """Convierte errores técnicos de Groq/LangGraph en mensajes claros para el jugador
+    (el detalle completo queda en la consola del servidor)."""
+    print(f"[agente] {type(e).__name__}: {e}")
+    txt = str(e).lower()
+    if "429" in txt or "rate_limit" in txt or "rate limit" in txt:
+        return "Urza está recibiendo muchas consultas en este momento (límite 429). Esperá unos segundos y volvé a preguntarme."
+    if _es_error_tool_invalida(e):
+        return "Me trabé al intentar consultar esa herramienta. Probá repetir o reformular tu pregunta en un segundo."
+    if any(k in txt for k in ("500", "502", "503", "504", "timeout", "timed out", "connection", "overloaded")):
+        return "El servicio de IA está momentáneamente saturado o sin conexión. Probá de nuevo en unos segundos."
+    return "No pude procesar tu consulta en este momento. Probá de nuevo en unos segundos."
+
+
 def agente_ventas(messages):
     # Inyectamos el prompt del sistema (armado en el momento) al principio
     messages_con_sistema = [system_prompt()] + _recortar(_reparar(list(messages)))
-    return _obtener_agente_ventas_base().invoke(messages_con_sistema)
+    try:
+        return _obtener_agente_ventas_base().invoke(messages_con_sistema)
+    except Exception as e:
+        # Qwen3 en Groq a veces pasa un nombre de herramienta a camelCase (ej. 'sugerirCartasMazo')
+        # y Groq responde 400 tool_use_failed. Reintentamos una sola vez recordándole los nombres exactos.
+        if not _es_error_tool_invalida(e):
+            raise
+        print(f"[agente] tool_use_failed detectado, reintentando con recordatorio de nombres exactos: {e}")
+        correccion = SystemMessage(
+            content=(
+                "ATENCIÓN: tu llamada a herramienta anterior falló por nombre inválido (no uses camelCase ni inventes nombres). "
+                f"Usá ÚNICAMENTE el nombre exacto en snake_case de esta lista: {_NOMBRES_TOOLS}."
+            )
+        )
+        return _obtener_agente_ventas_base().invoke([messages_con_sistema[0], correccion] + messages_con_sistema[1:])

@@ -221,7 +221,8 @@ def chat(consulta: Consulta):
     try:
         estado = grafo.invoke({"messages": [HumanMessage(content=consulta.texto)]}, config=config)
     except Exception as e:
-        return {**vacia, "error": f"Falló la consulta al agente: {e}"}
+        from agentes.agent_sales import mensaje_error_amigable
+        return {**vacia, "error": mensaje_error_amigable(e)}
 
     mensajes = estado.get("messages", [])
     if not mensajes:

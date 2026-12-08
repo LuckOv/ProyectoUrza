@@ -348,8 +348,20 @@ def chat(request, consulta: Consulta):
     if consulta.imagen_base64:
         try:
             img_bytes, mime = _decodificar_imagen(consulta.imagen_base64)
-            texto_lower = (consulta.texto or "").lower()
-            es_mesa = any(p in texto_lower for p in ("mesa", "jugada", "valida", "válida", "bloque", "ataca", "puedo", "regla", "juego", "turno", "partida"))
+            es_tienda = karn.es_consulta_de_tienda(consulta.texto)
+            es_mesa = karn.es_consulta_de_mesa(consulta.texto)
+            res_carta = None
+
+            if not es_mesa:
+                res_carta = (
+                    karn.identificar_carta(img_bytes, mime, permitir_mesa=False)
+                    if es_tienda
+                    else karn.identificar_carta(img_bytes, mime)
+                )
+                if not res_carta.get("exito"):
+                    return {**vacia, "error": res_carta.get("error", "Error de visión")}
+                if not es_tienda and res_carta.get("es_mesa"):
+                    es_mesa = True
 
             if es_mesa:
                 res_mesa = karn.analizar_mesa_y_jugada(img_bytes, consulta.texto, mime)
@@ -360,26 +372,25 @@ def chat(request, consulta: Consulta):
                 return {
                     **vacia,
                     "texto": msg,
-                    "herramientas": [{"nombre": "analizar_mesa_karn", "argumentos": {}, "resultado": "Mesa analizada con éxito"}],
+                    "herramientas": [
+                        {"nombre": "analizar_mesa_karn", "argumentos": {}, "resultado": "Mesa analizada con éxito"},
+                        {"nombre": "consultar_reglas_mtg", "argumentos": {}, "resultado": "Dictamen emitido por Ajani"},
+                    ],
                     "agentes": ["Karn", "Ajani"],
                 }
-            else:
-                res_carta = karn.identificar_carta(img_bytes, mime)
-                if not res_carta.get("exito"):
-                    return {**vacia, "error": res_carta.get("error", "Error de visión")}
 
-                nombre = res_carta["nombre"]
-                desc = f" {res_carta['detalles']}" if res_carta.get("detalles") else ""
-                msg = f"Karn observó la carta: es **{nombre}** ({res_carta['edicion'] or 'edición sin identificar'}, {res_carta['grado']}).{desc}\n\n{karn.frase_stock(res_carta)}"
-                _recordar_foto(consulta, msg)
+            nombre = res_carta["nombre"]
+            desc = f" {res_carta['detalles']}" if res_carta.get("detalles") else ""
+            msg = f"Karn observó la carta: es **{nombre}** ({res_carta['edicion'] or 'edición sin identificar'}, {res_carta['grado']}).{desc}\n\n{karn.frase_stock(res_carta)}"
+            _recordar_foto(consulta, msg)
 
-                return {
-                    **vacia,
-                    "texto": msg,
-                    "carta": res_carta.get("carta"),
-                    "herramientas": [{"nombre": "identificar_carta_karn", "argumentos": {"carta": nombre}, "resultado": f"Carta identificada: {nombre}"}],
-                    "agentes": ["Karn", "Tibalt"],
-                }
+            return {
+                **vacia,
+                "texto": msg,
+                "carta": res_carta.get("carta"),
+                "herramientas": [{"nombre": "identificar_carta_karn", "argumentos": {"carta": nombre}, "resultado": f"Carta identificada: {nombre}"}],
+                "agentes": ["Karn", "Tibalt"],
+            }
         except Exception as e:
             return {**vacia, "error": f"Fallo al procesar la imagen con Karn: {e}"}
 
@@ -393,7 +404,8 @@ def chat(request, consulta: Consulta):
     try:
         estado = grafo.invoke({"messages": [HumanMessage(content=consulta.texto)]}, config=config)
     except Exception as e:
-        return {**vacia, "error": f"Falló la consulta al agente: {e}"}
+        from agentes.agent_sales import mensaje_error_amigable
+        return {**vacia, "error": mensaje_error_amigable(e)}
 
     mensajes = estado.get("messages", [])
     if not mensajes:

@@ -256,6 +256,11 @@ export default function App() {
 
       {/* Logo de Magic chiquito en la esquina de abajo a la izquierda. */}
       <img className="logo-magic" src="/logo-magic.png" alt="Magic: The Gathering" draggable="false" />
+      {vacio && (
+        <div className="telegram-esquina">
+          <BotonTelegram conTexto />
+        </div>
+      )}
 
       <header className="barra-superior">
         <button
@@ -406,7 +411,6 @@ export default function App() {
                 </button>
               </li>
             ))}
-            <li className="sugerencias-telegram"><BotonTelegram conTexto /></li>
           </ul>
         )}
 
