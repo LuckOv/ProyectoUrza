@@ -69,13 +69,43 @@ Si preferís ver los logs detallados del bot en su propia ventana:
 cd backend
 ..\.venv\Scripts\python.exe -u manage.py run_telegram_bot
 ```
-```
 
 *(O con `uv`:)*
 ```powershell
 cd backend
 uv run python manage.py run_telegram_bot
 ```
+
+---
+
+## 🌐 Acceso Público HTTPS con Tailscale Funnel (Presentación / Celular desde afuera)
+
+Permite abrir la web desde cualquier celular o navegador (4G/5G u otra red) usando tu PC como servidor, **sin abrir puertos en el router**. Sólo expone el frontend (y `/api` hacia el backend, con `/api/admin` bloqueado).
+
+### 1. Levantar Backend + Frontend compilado (puerto 4173)
+```powershell
+# Terminal 1 (backend)
+cd backend
+..\.venv\Scripts\python.exe manage.py runserver 8000
+
+# Terminal 2 (frontend en modo preview)
+cd frontend
+npm run build
+npm run preview
+```
+
+### 2. Activar el enlace público HTTPS
+```powershell
+tailscale funnel --bg 4173
+```
+* **Ver estado y URL actual:** `tailscale funnel status`
+* **Apagar el enlace público al terminar:**
+  ```powershell
+  tailscale funnel --https=443 off
+  ```
+
+> [!TIP]
+> Antes de abrir el enlace público, asegurate de cambiar `VENDEDOR_CLAVE` en `backend/.env` por una clave segura y desactivar la suspensión automática de Windows mientras dure la demo.
 
 ---
 
