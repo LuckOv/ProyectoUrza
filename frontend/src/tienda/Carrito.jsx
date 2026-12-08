@@ -1,10 +1,12 @@
 import { Imagen } from "../compartido/Esqueleto.jsx";
 import { pesos } from "../compartido/formato.js";
+import { abreCon, useVerCarta } from "./VerCarta.jsx";
 
 /* Cajón del carrito. Se despliega desde la derecha y lista lo que hay
    adentro, con el total abajo. "Finalizar compra" no abre un formulario:
    le avisa al chat, y es Urza quien pide nombre, apellido y horario. */
 export default function Carrito({ items, onQuitar, onVaciar, onFinalizar, onCerrar, ocupado }) {
+  const verCarta = useVerCarta();
   const total = items.reduce((suma, i) => suma + (i.precio || 0) * i.cantidad, 0);
   const unidades = items.reduce((suma, i) => suma + i.cantidad, 0);
   const haySinPrecio = items.some((i) => i.precio == null);
@@ -25,7 +27,7 @@ export default function Carrito({ items, onQuitar, onVaciar, onFinalizar, onCerr
               {items.map((i) => (
                 <li key={i.id}>
                   {i.imagen
-                    ? <Imagen src={i.imagen} />
+                    ? <span className="cajon-ver" {...abreCon(() => verCarta([{ nombre: i.nombre, imagen: i.imagen, detalle: [i.edicion, i.grado].filter(Boolean).join(" · ") }]), i.nombre)}><Imagen src={i.imagen} /></span>
                     : <div className="cajon-sinimagen" />}
                   <div className="cajon-datos">
                     <p className="cajon-nombre">{i.nombre}</p>

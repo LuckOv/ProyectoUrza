@@ -2,16 +2,19 @@ import { useRef, useState } from "react";
 
 import { Imagen } from "../compartido/Esqueleto.jsx";
 import { dolares, pesos } from "../compartido/formato.js";
+import { abreCon, useVerCarta } from "./VerCarta.jsx";
 
 /* Imagen de carta que se inclina siguiendo el puntero y se levanta al pasarle
    por encima. El efecto es una rotación en dos ejes proporcional a qué tan
    lejos del centro está el mouse, más un brillo que se desplaza como el de una
-   carta foil. La usan la carta del chat y sus variantes.
+   carta foil. La usan la carta del chat y sus variantes. Con un clic se abre en
+   grande (detalle es el renglón que va debajo del nombre en esa ventana).
    acabado ("normal" | "foil" | "etched", lo dice Scryfall): las foil suman un
    reflejo tornasolado que se mueve con el puntero, y las etched uno metálico. */
 const NOMBRE_ACABADO = { foil: "Foil", etched: "Etched" };
 
-export function CartaInclinable({ imagen, nombre, ancho, acabado = "normal" }) {
+export function CartaInclinable({ imagen, nombre, ancho, acabado = "normal", detalle }) {
+  const verCarta = useVerCarta();
   const marcoRef = useRef(null);
   const [giro, setGiro] = useState({ x: 0, y: 0 });
   const [luz, setLuz] = useState({ x: 50, y: 50 });
@@ -41,6 +44,7 @@ export function CartaInclinable({ imagen, nombre, ancho, acabado = "normal" }) {
       onMouseEnter={() => setEncima(true)}
       onMouseMove={mover}
       onMouseLeave={salir}
+      {...(imagen ? abreCon(() => verCarta([{ nombre, imagen, detalle }]), nombre) : {})}
     >
       <div
         className="carta3d-cuerpo"
@@ -99,7 +103,12 @@ export default function Carta3D({ carta, onAgregar, agregando }) {
             const hay = v.cantidad > 0;
             return (
               <div key={v.id} className={`carta3d-variante${hay ? "" : " agotada"}`}>
-                <CartaInclinable imagen={v.imagen || carta.imagen} nombre={carta.nombre} acabado={v.acabado} />
+                <CartaInclinable
+                  imagen={v.imagen || carta.imagen}
+                  nombre={carta.nombre}
+                  acabado={v.acabado}
+                  detalle={[v.set_nombre, v.grado].filter(Boolean).join(" · ")}
+                />
                 <span className={`carta3d-grado${v.grado === "Sin graduar" ? "" : " psa"}`}>
                   {v.grado}{NOMBRE_ACABADO[v.acabado] ? ` · ${NOMBRE_ACABADO[v.acabado]}` : ""}
                 </span>
@@ -134,7 +143,12 @@ export default function Carta3D({ carta, onAgregar, agregando }) {
 
   return (
     <div className="carta3d">
-      <CartaInclinable imagen={v?.imagen || carta.imagen} nombre={carta.nombre} acabado={acabado} />
+      <CartaInclinable
+        imagen={v?.imagen || carta.imagen}
+        nombre={carta.nombre}
+        acabado={acabado}
+        detalle={v ? [v.set_nombre, v.grado].filter(Boolean).join(" · ") : carta.edicion}
+      />
       <div className="carta3d-datos">
         <p className="carta3d-nombre">{carta.nombre}</p>
         <p className="carta3d-edicion">

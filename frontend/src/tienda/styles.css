@@ -1118,9 +1118,78 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   object-fit: cover;
 }
 
+/* --- carta en grande (VerCarta.jsx) --- */
+
+.carta3d-marco[role="button"], .abanico-carta[role="button"], .cajon-ver {
+  cursor: var(--clic);
+  cursor: var(--clic-hd);
+}
+.carta3d-marco:focus-visible, .cajon-ver:focus-visible { outline: 2px solid var(--oro); outline-offset: 3px; border-radius: 9px; }
+.cajon-ver { display: block; flex: 0 0 auto; line-height: 0; border-radius: 4px; transition: transform 0.15s ease-out; }
+.cajon-ver:hover { transform: scale(1.08); }
+
+.ver-carta {
+  /* Lo que mide la carta: lo más grande que entre en la pantalla, dejando
+     lugar abajo para el nombre. 672 px es el tamaño real de la imagen. */
+  --ancho-carta: min(672px, 88vw, calc((100vh - 130px) * 5 / 7));
+  --ancho-carta: min(672px, 88vw, calc((100dvh - 130px) * 5 / 7));
+  z-index: 50;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 2vw, 26px);
+  background: rgba(16, 8, 3, 0.84);
+}
+.ver-carta figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.ver-carta img {
+  display: block;
+  width: var(--ancho-carta);
+  aspect-ratio: 5 / 7;
+  border-radius: 4.75% / 3.5%;
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.7);
+  animation: crecer-carta 0.2s ease-out;
+}
+@keyframes crecer-carta { from { transform: scale(0.86); opacity: 0.4; } to { transform: none; opacity: 1; } }
+.ver-carta figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 14px;
+  max-width: 90vw;
+  color: #dcc59b;
+  font-size: 0.95rem;
+  text-align: center;
+}
+.ver-carta figcaption strong { font-family: var(--titulo); font-weight: 400; font-size: 1.35rem; color: var(--crema); }
+.ver-carta-cerrar, .ver-carta-flecha {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  padding: 0 0 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(212, 175, 110, 0.55);
+  background: rgba(28, 15, 8, 0.92);
+  color: var(--crema);
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: var(--clic);
+  cursor: var(--clic-hd);
+}
+.ver-carta-cerrar:hover, .ver-carta-flecha:hover { background: #4a2a16; }
+.ver-carta-cerrar:focus-visible, .ver-carta-flecha:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+.ver-carta-cerrar { position: absolute; top: 18px; right: 18px; z-index: 1; }
+@media (max-width: 640px) {
+  /* En el celular las flechas van abajo, sin achicar la carta. */
+  .ver-carta-flecha { position: absolute; bottom: 14px; z-index: 1; }
+  .ver-carta-flecha.izq { left: 14px; }
+  .ver-carta-flecha.der { right: 14px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .carta3d-cuerpo, .carta3d-marco { transition: none; }
-  .carrito-boton, .velo, .cajon, .aviso { animation: none; }
+  .carrito-boton, .velo, .cajon, .aviso, .ver-carta img { animation: none; }
   .ayuda-foto, .abanico-carta { transition: none; }
 }
 

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as api from "./api.js";
 import { EsqueletoLista, Imagen } from "../compartido/Esqueleto.jsx";
 import { pesos } from "../compartido/formato.js";
+import { abreCon, useVerCarta } from "./VerCarta.jsx";
 
 // Colores de Magic, con los íconos de maná que ya usa la tienda.
 const COLORES = [
@@ -38,6 +39,7 @@ function pasaColor(colores, elegidos) {
 /* Todas las cartas a la venta, con buscador y filtros por color, grado (PSA),
    expansión y precio. Se abre con el botón "Ver todas las cartas". */
 export default function Catalogo({ onCerrar }) {
+  const verCarta = useVerCarta();
   // Queda en caché: la segunda vez que se abre aparece al instante y se actualiza por atrás.
   const consulta = useQuery({ queryKey: ["catalogo"], queryFn: api.catalogo });
   const items = consulta.data?.items ?? null;
@@ -185,7 +187,9 @@ export default function Catalogo({ onCerrar }) {
         {items && <ul className="cajon-lista">
           {visibles.map((i) => (
             <li key={i.id}>
-              {i.imagen ? <Imagen src={i.imagen} loading="lazy" /> : <div className="cajon-sinimagen" />}
+              {i.imagen
+                ? <span className="cajon-ver" {...abreCon(() => verCarta([{ nombre: i.nombre, imagen: i.imagen, detalle: [i.set_nombre, i.grado].filter(Boolean).join(" · ") }]), i.nombre)}><Imagen src={i.imagen} loading="lazy" /></span>
+                : <div className="cajon-sinimagen" />}
               <div className="cajon-datos">
                 <p className="cajon-nombre">{i.nombre}</p>
                 <p className="cajon-edicion">{[i.set_nombre, i.grado].filter(Boolean).join(" · ")}</p>

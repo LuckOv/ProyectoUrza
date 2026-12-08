@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Imagen } from "../compartido/Esqueleto.jsx";
+import { abreCon, useVerCarta } from "./VerCarta.jsx";
 
 /* Las cartas que Saheeli sugiere para un mazo, abiertas en abanico como una
    mano de cartas. Al pasar el cursor por una, sube, muestra su nombre y las demás
-   se corren a los costados para dejarla ver entera.
+   se corren a los costados para dejarla ver entera. Con un clic se abre en grande.
 
    El abanico mide el ancho que tiene en el chat y calcula el tamaño de las
    cartas, cuánto se superponen y cuánto se abren, para que entre entero
@@ -50,6 +51,7 @@ export function medidas(ancho, n) {
 
 export default function Abanico({ cartas }) {
   const cajaRef = useRef(null);
+  const verCarta = useVerCarta();
   const [ancho, setAncho] = useState(0);
   const [encima, setEncima] = useState(null);
   const n = cartas.length;
@@ -115,8 +117,8 @@ export default function Abanico({ cartas }) {
             onMouseLeave={() => setEncima(null)}
             onFocus={() => setEncima(i)}
             onBlur={() => setEncima(null)}
-            tabIndex={0}
-            aria-label={c.nombre}
+            {...(c.imagen ? abreCon(() => verCarta(cartas, i), c.nombre) : { tabIndex: 0, "aria-label": c.nombre })}
+            title={undefined}
           >
             {c.imagen
               ? <Imagen src={c.imagen} draggable="false" />
