@@ -24,6 +24,7 @@ PROP = {"nombre": "Ana", "apellido": "Pérez", "email": "ana@mail.com", "grado":
 # --- propuestas -----------------------------------------------------------------
 
 def test_propuesta_validaciones(cliente):
+    from django.core.cache import cache
     sid = id_de("Blind Seer")
     for cambio, texto in [
         ({"nombre": ""}, "nombre"), ({"apellido": " "}, "apellido"), ({"email": ""}, "mail"),
@@ -32,6 +33,7 @@ def test_propuesta_validaciones(cliente):
         ({"cantidad": 0}, "cantidad"), ({"scryfall_id": ""}, "Elegí"),
         ({"scryfall_id": "00000000-0000-0000-0000-000000000000"}, "Scryfall"),
     ]:
+        cache.clear()   # en Django hay un tope de 10 propuestas por minuto
         r = cliente.post("/propuestas", json={**PROP, "scryfall_id": sid, **cambio})
         assert r.status_code == 400 and texto.lower() in r.json()["detail"].lower(), (cambio, r.text)
 
@@ -84,6 +86,7 @@ def test_propuesta_borrar(cliente):
 @pytest.mark.parametrize("texto,vende", [
     ("Quiero venderles una carta", True),
     ("Tengo una Blind Seer PSA 9 a $25.000", True),
+    ("Tengo una Blind Seer a ARS$ 900", True),
     ("te vendo un Sheoldred en PSA 10 por 300 usd", True),
     ("me la comprás a 40 lucas?", True),
     ("Tengo 2 Llanowar Elves a 3000 cada una", True),
@@ -103,6 +106,8 @@ def test_detecta_intencion_de_vender(texto, vende):
 
 
 def test_datos_desde_texto():
+    d = propuestas.datos_desde_texto("Tengo una Blind Seer a ARS$ 25.000")
+    assert (d["carta"], d["precio"], d["moneda"]) == ("Blind Seer", 25000, "ARS")
     d = propuestas.datos_desde_texto("Tengo una Blind Seer PSA 9 a $25.000")
     assert (d["carta"], d["grado"], d["precio"], d["moneda"]) == ("Blind Seer", "PSA 9", 25000.0, "ARS")
     d = propuestas.datos_desde_texto("te vendo 3 Cavern of Souls por 50 usd")

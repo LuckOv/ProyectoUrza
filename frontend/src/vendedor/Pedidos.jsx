@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { pesos } from "../compartido/formato.js";
+import { consultas } from "../compartido/consultas.js";
 import * as api from "./api.js";
 import {
   CLAVES_DIA, Confirmar, DIAS_CORTOS, ESTADOS, EtiquetaEstado, Icono, MESES, Modal,
@@ -201,31 +203,31 @@ function NuevoPedido({ fechaInicial, onCerrar, onCreado }) {
   );
 }
 
+const SIN_PEDIDOS = [];
+
 export default function Pedidos() {
   const hoy = new Date();
   const [mes, setMes] = useState({ anio: hoy.getFullYear(), mes: hoy.getMonth() });
   const [estado, setEstado] = useState("");
-  const [pedidos, setPedidos] = useState([]);
   const [horarios, setHorarios] = useState(null);
   const [dia, setDia] = useState(iso(hoy));
   const [elegido, setElegido] = useState(null);         // id del pedido abierto en el panel
   const [marcados, setMarcados] = useState(new Set());  // para "Sacar pedidos"
   const [modal, setModal] = useState(null);
-  const [error, setError] = useState("");
   const [avisar, aviso] = useAviso();
 
   const dias = semanasDelMes(mes.anio, mes.mes);
 
-  async function cargar() {
-    try {
-      const r = await api.pedidos({ desde: iso(dias[0]), hasta: iso(dias[dias.length - 1]), estado });
-      setPedidos(r.pedidos);
-      setError("");
-    } catch (e) {
-      setError(e.message);
-    }
-  }
-  useEffect(() => { cargar(); }, [mes.anio, mes.mes, estado]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const filtros = { desde: iso(dias[0]), hasta: iso(dias[dias.length - 1]), estado };
+  const consulta = useQuery({
+    queryKey: ["pedidos", filtros],
+    queryFn: () => api.pedidos(filtros),
+    placeholderData: keepPreviousData,      // al cambiar de mes no parpadea el calendario
+  });
+  const pedidos = consulta.data?.pedidos ?? SIN_PEDIDOS;
+  const error = consulta.error?.message ?? "";
+  // Un pedido editado puede haber pasado a otro mes: se renuevan todos los guardados.
+  const cargar = () => consultas.invalidateQueries({ queryKey: ["pedidos"] });
   useEffect(() => { api.config().then((c) => setHorarios(c.horarios)).catch(() => {}); }, []);
 
   const porDia = useMemo(() => {
@@ -235,6 +237,7 @@ export default function Pedidos() {
   }, [pedidos]);
 
   const delDia = porDia[dia] || [];
+  const delMes = pedidos.filter((p) => desdeIso(p.fecha_retiro).getMonth() === mes.mes).length;
   const abierto = pedidos.find((p) => p.id === elegido) || null;
 
   const mover = (delta) => setMes(({ anio, mes: m }) => {
@@ -299,7 +302,7 @@ export default function Pedidos() {
           <div className="calendario-cabeza">
             <div>
               <h2>{MESES[mes.mes][0].toUpperCase() + MESES[mes.mes].slice(1)} {mes.anio}</h2>
-              <p>{pedidos.filter((p) => desdeIso(p.fecha_retiro).getMonth() === mes.mes).length} pedidos este mes</p>
+              <p>{delMes} {delMes === 1 ? "pedido" : "pedidos"} este mes</p>
             </div>
             <div className="calendario-flechas">
               <button className="icono-boton claro" onClick={() => mover(-1)} aria-label="Mes anterior"><Icono nombre="izquierda" /></button>

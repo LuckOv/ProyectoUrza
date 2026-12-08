@@ -26,7 +26,7 @@ async function pedir(ruta, { metodo = "GET", cuerpo, crudo = false, clave } = {}
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
     });
   } catch {
-    throw new Error("No pude contactar el servidor de URZA. Fijate que el backend (uvicorn) esté corriendo.");
+    throw new Error("No pude contactar el servidor de URZA. Fijate que el backend esté corriendo.");
   }
   if (r.status === 401 && ruta !== "/vendedor/entrar") {
     olvidarClave();
@@ -37,7 +37,7 @@ async function pedir(ruta, { metodo = "GET", cuerpo, crudo = false, clave } = {}
   const detalle = Array.isArray(datos.detail) ? datos.detail.map((d) => d.msg).join(" · ") : datos.detail;
   // Si el backend está apagado, el proxy de Vite responde 500/502 sin detalle.
   if (!r.ok && !detalle && r.status >= 500) {
-    throw new Error("No pude contactar el servidor de URZA. Fijate que el backend (uvicorn) esté corriendo.");
+    throw new Error("No pude contactar el servidor de URZA. Fijate que el backend esté corriendo.");
   }
   if (!r.ok) throw new Error(detalle || `Error ${r.status}`);
   return datos;

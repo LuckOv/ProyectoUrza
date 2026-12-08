@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import * as api from "./api.js";
+import { EsqueletoLista, Imagen } from "../compartido/Esqueleto.jsx";
 import { pesos } from "../compartido/formato.js";
 
 // Colores de Magic, con los íconos de maná que ya usa la tienda.
@@ -36,8 +38,10 @@ function pasaColor(colores, elegidos) {
 /* Todas las cartas a la venta, con buscador y filtros por color, grado (PSA),
    expansión y precio. Se abre con el botón "Ver todas las cartas". */
 export default function Catalogo({ onCerrar }) {
-  const [items, setItems] = useState(null);
-  const [error, setError] = useState("");
+  // Queda en caché: la segunda vez que se abre aparece al instante y se actualiza por atrás.
+  const consulta = useQuery({ queryKey: ["catalogo"], queryFn: api.catalogo });
+  const items = consulta.data?.items ?? null;
+  const error = consulta.error?.message ?? "";
   const [q, setQ] = useState("");
   const [verFiltros, setVerFiltros] = useState(false);
   const [colores, setColores] = useState(new Set());
@@ -48,13 +52,9 @@ export default function Catalogo({ onCerrar }) {
   const [conDescuento, setConDescuento] = useState(false);
   const [orden, setOrden] = useState("nombre");
 
-  // La lista se pide una sola vez al abrir. (Antes el efecto dependía de
-  // onCerrar, que es una función nueva en cada render del chat, y se volvía
-  // a pedir el catálogo entero cada vez que algo cambiaba en la página.)
   const cerrarRef = useRef(onCerrar);
   cerrarRef.current = onCerrar;
   useEffect(() => {
-    api.catalogo().then((r) => setItems(r.items)).catch((e) => setError(e.message));
     const tecla = (e) => e.key === "Escape" && cerrarRef.current();
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
@@ -150,11 +150,11 @@ export default function Catalogo({ onCerrar }) {
             <div className="catalogo-fila">
               <label>
                 <span>Precio mínimo</span>
-                <input type="number" min="0" placeholder="$" value={minimo} onChange={(e) => setMinimo(e.target.value)} />
+                <input type="number" min="0" placeholder="ARS$" value={minimo} onChange={(e) => setMinimo(e.target.value)} />
               </label>
               <label>
                 <span>Precio máximo</span>
-                <input type="number" min="0" placeholder="$" value={maximo} onChange={(e) => setMaximo(e.target.value)} />
+                <input type="number" min="0" placeholder="ARS$" value={maximo} onChange={(e) => setMaximo(e.target.value)} />
               </label>
             </div>
             <div className="catalogo-fila">
@@ -174,7 +174,7 @@ export default function Catalogo({ onCerrar }) {
         )}
 
         {error && <p className="cajon-vacio">{error}</p>}
-        {!items && !error && <p className="cajon-vacio">Cargando…</p>}
+        {!items && !error && <EsqueletoLista />}
         {items && (
           <p className="catalogo-cuenta">
             {visibles.length} de {items.length} {items.length === 1 ? "carta" : "cartas"}
@@ -182,10 +182,10 @@ export default function Catalogo({ onCerrar }) {
         )}
         {items && visibles.length === 0 && <p className="cajon-vacio">Ninguna carta coincide con la búsqueda o los filtros.</p>}
 
-        <ul className="cajon-lista">
+        {items && <ul className="cajon-lista">
           {visibles.map((i) => (
             <li key={i.id}>
-              {i.imagen ? <img src={i.imagen} alt="" loading="lazy" /> : <div className="cajon-sinimagen" />}
+              {i.imagen ? <Imagen src={i.imagen} loading="lazy" /> : <div className="cajon-sinimagen" />}
               <div className="cajon-datos">
                 <p className="cajon-nombre">{i.nombre}</p>
                 <p className="cajon-edicion">{[i.set_nombre, i.grado].filter(Boolean).join(" · ")}</p>
@@ -195,7 +195,7 @@ export default function Catalogo({ onCerrar }) {
               </div>
             </li>
           ))}
-        </ul>
+        </ul>}
       </aside>
     </div>
   );

@@ -25,13 +25,34 @@ _nombres = {}
 _pool_standard = {"total": None, "cuando": 0.0}
 
 
+# Scryfall corta (429) si se le pide muy seguido, y para una sola carta hacemos
+# varios pedidos, a veces el mismo dos veces. Por eso las respuestas se guardan
+# unos minutos y, si corta, se prueba una vez más después de una pausa.
+_respuestas = {}              # url -> (cuándo, datos)
+GUARDAR_SEGUNDOS = 600
+MAX_GUARDADAS = 300
+PAUSA_429 = 0.8
+
+
 def _pedir(url):
     """GET a Scryfall. None si no responde, no es 200 o la respuesta no es JSON."""
+    cuando, datos = _respuestas.get(url, (0, None))
+    if datos is not None and time.monotonic() - cuando < GUARDAR_SEGUNDOS:
+        return datos
     try:
         r = requests.get(url, headers=HEADERS, timeout=8)
-        return r.json() if r.status_code == 200 else None
+        if r.status_code == 429:
+            time.sleep(PAUSA_429)
+            r = requests.get(url, headers=HEADERS, timeout=8)
+        if r.status_code != 200:
+            return None
+        datos = r.json()
     except (requests.RequestException, ValueError):
         return None
+    if len(_respuestas) >= MAX_GUARDADAS:
+        _respuestas.clear()
+    _respuestas[url] = (time.monotonic(), datos)
+    return datos
 
 
 def resolver_nombre(nombre: str):
@@ -387,6 +408,33 @@ def impresiones(nombre: str) -> list:
         f"https://api.scryfall.com/cards/search?q={cod}&unique=prints&order=released&dir=desc"
     )
     return [_impresion(c) for c in (datos or {}).get("data", [])]
+
+
+def impresion_de_foto(nombre: str, set_codigo=None, set_nombre=None, numero=None):
+    """La impresión exacta que Karn vio en una foto, o None si no se puede saber cuál es.
+
+    Se busca entre las impresiones que existen de verdad, porque el modelo de
+    visión puede errarle al set: primero por código, después por nombre del
+    set y, si no, por número de coleccionista (cuando lo tiene una sola).
+    """
+    if not (set_codigo or set_nombre or numero):
+        return None
+    lista = impresiones(nombre)
+    num = str(numero or "").split("/")[0].strip().lstrip("0").lower()
+    con_numero = [i for i in lista if num and str(i["numero"] or "").lower() == num]
+
+    codigo = str(set_codigo or "").strip().upper()
+    del_set = [i for i in lista if codigo and i["set_codigo"] == codigo]
+    if not del_set and set_nombre:
+        del_set = [i for i in lista if _plano(i["set_nombre"]) == _plano(set_nombre)]
+    if not del_set:
+        return con_numero[0] if len(con_numero) == 1 else None
+
+    # Un set puede traer la carta varias veces (normal, sin borde, showcase...):
+    # manda el número; si no se leyó, la de número más bajo, que es la normal.
+    exactas = [i for i in del_set if i in con_numero]
+    solo_digitos = lambda i: int("".join(c for c in str(i["numero"]) if c.isdigit()) or 0)
+    return (exactas or sorted(del_set, key=solo_digitos))[0]
 
 
 def impresion_por_id(scryfall_id: str):

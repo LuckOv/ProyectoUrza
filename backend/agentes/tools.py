@@ -21,11 +21,7 @@ HEADERS = {
 }
 
 
-def _pesos(valor) -> str:
-    """12345.6 → '$12.346' (formato argentino, sin centavos)."""
-    if valor is None:
-        return "sin precio (se confirma en el local)"
-    return "$" + f"{round(valor):,}".replace(",", ".")
+_pesos = inventario.pesos
 
 
 def _linea_variante(v: dict) -> str:

@@ -261,6 +261,13 @@ def sku(fila) -> str:
     return f"URZ-{fila['id']:04d}"
 
 
+def pesos(valor) -> str:
+    """12345.6 → 'ARS$ 12.346' (sin centavos; con "$" solo se confunde con dólares). Una carta puede no tener precio cargado."""
+    if valor is None:
+        return "sin precio (se confirma en el local)"
+    return "ARS$ " + f"{round(valor):,}".replace(",", ".")
+
+
 def estado_stock(cantidad: int, umbral: int) -> str:
     if cantidad <= 0:
         return "sin"

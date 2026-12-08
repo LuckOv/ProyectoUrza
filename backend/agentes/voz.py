@@ -2,7 +2,7 @@
 
 Implementa un doble motor de transcripción:
 1. Primario (Ultrarrápido): Groq Whisper Large v3 (mediante el SDK oficial de Groq).
-2. Respaldo (Tolerante / Especializado en MTG): Google Gemini 2.5 Flash (vía google-genai).
+2. Respaldo (Tolerante / Especializado en MTG): Google Gemini (el mismo modelo que Karn, vía google-genai).
 """
 
 import io
@@ -61,7 +61,7 @@ def transcribir_audio(audio_bytes: bytes, filename: str = "audio.ogg", mime_type
     """Transcribe un buffer de audio a texto en español y aplica normalización de términos MTG.
 
     Intenta primero con Groq Whisper Large v3 (con prompt de contexto de MTG);
-    si falla, utiliza Gemini 2.5 Flash. Luego aplica una pasada de refinamiento fonético.
+    si falla, utiliza Gemini. Luego aplica una pasada de refinamiento fonético.
     """
     if not audio_bytes:
         return ""
@@ -98,6 +98,7 @@ def transcribir_audio(audio_bytes: bytes, filename: str = "audio.ogg", mime_type
             try:
                 from google import genai
                 from google.genai import types
+                from agentes.karn import generar
 
                 client = genai.Client(api_key=gemini_key)
                 prompt = (
@@ -114,10 +115,7 @@ def transcribir_audio(audio_bytes: bytes, filename: str = "audio.ogg", mime_type
                     mime_type=mime_type or "audio/ogg",
                 )
 
-                response = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=[prompt, audio_part],
-                )
+                response = generar(client, [prompt, audio_part])
                 raw = (response.text or "").strip()
                 if raw:
                     logger.info(f"[URZA VOZ] Transcripción exitosa con Gemini Flash: {raw[:60]}...")

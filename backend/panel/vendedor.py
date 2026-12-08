@@ -648,7 +648,7 @@ def guardar_config(datos: Configuracion):
                 modo = "manual" if conf["modo"] == "manual" else f"automático ({conf['casa']})"
                 base.registrar_movimiento(
                     "config", "Precio del dólar actualizado",
-                    f"{modo} · ${conf['valor']:,.0f}".replace(",", "."),
+                    f"{modo} · ARS$ {conf['valor']:,.0f}".replace(",", "."),
                 )
     except ValueError as e:
         _error(e)
@@ -665,7 +665,7 @@ def actualizar_dolar():
     base.guardar_config("dolar", conf)
     base.registrar_movimiento(
         "config", "Cotización del dólar actualizada a mano",
-        f"{conf.get('casa', 'blue')} · ${conf['valor']:,.0f}".replace(",", "."),
+        f"{conf.get('casa', 'blue')} · ARS$ {conf['valor']:,.0f}".replace(",", "."),
     )
     return _config_completa()
 

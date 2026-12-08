@@ -1,5 +1,6 @@
 """Configuración → Bases del bot: instalar reglas/lore desde el panel (con pasos falsos, sin bajar nada)."""
 import sys
+import threading
 import time
 
 import pytest
@@ -30,16 +31,22 @@ def pasos_falsos(monkeypatch, tmp_path):
     monkeypatch.setattr(bot, "_comando", lambda paso: comandos[paso])
     yield comandos
     bot.cancelar()
-    for _ in range(50):
-        if not bot.estado()["trabajo"]["corriendo"]:
-            break
-        time.sleep(0.1)
+    _terminar_hilos()
+
+
+def _terminar_hilos():
+    """El hilo anota en la base un instante después de marcar que terminó: sin
+    esperarlo, la prueba siguiente borraba la base en el medio de esa escritura."""
+    for h in threading.enumerate():
+        if "_correr" in h.name:
+            h.join(10)
 
 
 def esperar(c):
     for _ in range(100):
         e = c.get("/vendedor/bot", headers=CLAVE).json()
         if not e["trabajo"]["corriendo"]:
+            _terminar_hilos()
             return e
         time.sleep(0.1)
     raise AssertionError("la instalación no terminó")

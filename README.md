@@ -9,7 +9,7 @@ Detrás de Urza opera un equipo de planeswalkers especializados:
 - 🦁 **Ajani**: Juez oficial de reglas (RAG sobre Comprehensive Rules con ChromaDB y reranker cross-encoder).
 - ⏳ **Teferi**: Erudito e historiador (RAG sobre el lore de MTG Wiki).
 - ⚙️ **Saheeli**: Constructora de mazos (RAG sobre teoría de curvas de maná, arquetipos y stock real).
-- 👁️ **Karn**: Visión computacional (Gemini 2.5 Flash para cartas físicas y arbitraje de campos de batalla).
+- 👁️ **Karn**: Visión computacional (Gemini 3.5 Flash-Lite para cartas físicas y arbitraje de campos de batalla).
 
 ---
 
@@ -27,7 +27,7 @@ Detrás de Urza opera un equipo de planeswalkers especializados:
 
 ### Para el Vendedor / Dueño de la Tienda
 - **Mesa Central (`/vendedor.html`)**: Panel de gestión protegido por clave con grilla de inventario, edición rápida, alertas de precio, control de pedidos en calendario y métricas de ventas.
-- **Django Admin (`/admin/`)**: Administración nativa del backend Django (usuario `admin`, clave `urza123`).
+- **Django Admin (`/admin/`)**: Administración nativa del backend Django (la primera vez hay que crear las tablas y el usuario: ver `COMANDOS.md`).
 - **Modo Dueño en Telegram**: El dueño de la tienda recibe notificaciones automáticas inmediatas ante cada compra o propuesta de venta, y puede solicitar desde su Telegram personal reportes ejecutivos con `/ventas`, `/pedidos` y `/alertas`.
 - **Interacción Fluida en Grupos**: El bot puede participar en grupos de Telegram respetando ventanas de conversación de 3 minutos para responder de corrido sin necesidad de etiquetarlo en cada mensaje.
 
@@ -113,13 +113,13 @@ cd backend
 
 ## 🧪 Pruebas Automatizadas
 
-El proyecto cuenta con una suite integral de integración con **120 pruebas automatizadas** que validan la API, el orquestador LangGraph, Scryfall simulado, compras concurrentes con reserva de stock y el bot de Telegram:
+El proyecto cuenta con una suite integral de integración con **245 pruebas automatizadas** que validan la API, el orquestador LangGraph, Scryfall simulado, compras concurrentes con reserva de stock y el bot de Telegram:
 
 ```powershell
 cd backend
 uv run --with pytest python -m pytest tests -q
 ```
-Resultado: `120 passed in ~27s`.
+Resultado: `245 passed`.
 ```
 Esto descarga las reglas oficiales y las indexa. Puede tardar un rato la primera vez.
 
@@ -132,7 +132,7 @@ cd backend
 uv run --with pytest python -m pytest tests -q
 ```
 
-Si todo está bien, al final dice algo como `105 passed` y ningún `failed`.
+Si todo está bien, al final dice algo como `245 passed` y ningún `failed`.
 
 ## Problemas comunes
 

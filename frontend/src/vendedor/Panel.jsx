@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { consultas } from "../compartido/consultas.js";
 import * as api from "./api.js";
 import { Icono } from "./comunes.jsx";
 import Configuracion from "./Configuracion.jsx";
@@ -88,6 +89,13 @@ export default function Panel() {
     return () => window.removeEventListener("hashchange", cambio);
   }, []);
 
+  // Cada pestaña arranca desde arriba (si no, hereda el scroll de la anterior).
+  const scrollRef = useRef(null);
+  useEffect(() => { scrollRef.current?.scrollTo(0, 0); }, [pestana]);
+
+  // Al salir (o si vence la clave) no tiene que quedar nada guardado del panel.
+  useEffect(() => { if (!adentro) consultas.clear(); }, [adentro]);
+
   if (!adentro) {
     return <Entrada onEntrar={(debil) => { setClaveDebil(debil); setAdentro(true); }} />;
   }
@@ -97,7 +105,7 @@ export default function Panel() {
 
   return (
     <div className="mesa">
-      <div className="mesa-scroll">
+      <div className="mesa-scroll" ref={scrollRef}>
         <header className="barra">
           <a className="marca" href="#inventario">
             <span className="logo">MC</span>

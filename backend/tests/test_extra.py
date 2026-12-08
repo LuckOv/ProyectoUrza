@@ -127,6 +127,8 @@ def test_propuesta_aceptada_sin_cargar_se_puede_cargar_despues(cliente):
 def test_propuesta_si_falla_el_alta_no_queda_marcada(cliente):
     p = cliente.post("/propuestas", json={"nombre": "A", "apellido": "B", "email": "a@b.com", "grado": "Sin graduar",
                                           "cantidad": 1, "precio": 10, "scryfall_id": id_de("Get Lost")}).json()
+    from tienda import cartas
+    cartas._respuestas.clear()     # como si hubiera pasado un rato desde que llegó la propuesta
     red.RED["modo"] = "caida"      # el alta necesita Scryfall
     r = cliente.post(f"/vendedor/propuestas/{p['id']}/al-inventario", headers=CLAVE, json={"precio_usd": 3})
     assert r.status_code == 400
@@ -178,6 +180,22 @@ def test_claves_malas_no_bloquean(cliente):
     for _ in range(20):
         assert cliente.get("/vendedor/inventario", headers={"X-Vendedor-Clave": "vieja"}).status_code == 401
     assert cliente.post("/vendedor/entrar", json={"clave": "clave-test"}).status_code == 200
+
+
+def test_scryfall_no_se_le_pide_dos_veces_lo_mismo(cliente, monkeypatch):
+    import red
+    from tienda import cartas
+    assert cartas.buscar("Get Lost") and cartas.impresiones("Get Lost") and cartas.impresiones("Get Lost")
+    pedidos = [u for u in red.RED["pedidos"] if "scryfall" in u and "collection" not in u]
+    assert len(pedidos) == len(set(pedidos)) == 2, pedidos
+    # Si corta por ir muy rápido, se reintenta una vez.
+    real, veces = cartas.requests.get, []
+
+    def corta_la_primera(url, **k):
+        veces.append(url)
+        return red.Resp(429, {}) if len(veces) == 1 else real(url, **k)
+    monkeypatch.setattr(cartas.requests, "get", corta_la_primera)
+    assert cartas.impresiones("Blind Seer") and len(veces) == 2
 
 
 def test_impresiones_con_nombre_escrito_a_mano(cliente):

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Imagen } from "../compartido/Esqueleto.jsx";
+
 /* Las cartas que Saheeli sugiere para un mazo, abiertas en abanico como una
-   mano de cartas. Al pasar el cursor por una, sube y muestra su nombre; nada más.
+   mano de cartas. Al pasar el cursor por una, sube, muestra su nombre y las demás
+   se corren a los costados para dejarla ver entera.
 
    El abanico mide el ancho que tiene en el chat y calcula el tamaño de las
    cartas, cuánto se superponen y cuánto se abren, para que entre entero
@@ -11,6 +14,8 @@ import { useEffect, useRef, useState } from "react";
 const ALTO = 1.4;      // alto / ancho de una carta (5:7)
 const PIVOTE = 1.2;    // el giro es alrededor de un punto 1.2 cartas por debajo del borde de arriba
 const MARGEN = 14;     // aire a cada lado (incluye el agrandado al pasar el cursor)
+const APERTURA = 0.45; // cuánto (en anchos de carta) se puede estirar cada lado al abrirse
+const CORRIDA = 0.82;  // cuánto se corre la carta de al lado de la elegida; las que siguen, cada vez menos
 const rad = (g) => (g * Math.PI) / 180;
 
 /* Mitad del ancho que ocupa el abanico, desde el centro hasta la esquina más
@@ -23,11 +28,12 @@ function mitad(w, sep, giroMax, medio) {
 
 export function medidas(ancho, n) {
   const medio = (n - 1) / 2;
-  const libre = ancho / 2 - MARGEN;
+  const borde = ancho / 2 - MARGEN;
   // Cuanto más cartas, más se abre, pero con tope para que no se desarme.
   let giroMax = n > 1 ? Math.min(22, 3.2 * medio) : 0;
 
   for (let w = 112; w >= 40; w -= 2) {
+    const libre = borde - w * APERTURA;      // se guarda lugar para cuando se abre
     const ideal = w * 0.42;
     const minimo = w * 0.14;
     // Separación que hace falta para llenar justo el ancho disponible.
@@ -38,7 +44,7 @@ export function medidas(ancho, n) {
   // Muchísimas cartas en un chat muy angosto: se cierran casi derechas.
   giroMax = Math.min(giroMax, 8);
   const w = 40;
-  const sep = Math.max(2, (libre - mitad(w, 0, giroMax, medio)) / Math.max(medio, 1));
+  const sep = Math.max(2, (borde - w * APERTURA - mitad(w, 0, giroMax, medio)) / Math.max(medio, 1));
   return { w, sep, giroMax };
 }
 
@@ -86,6 +92,14 @@ export default function Abanico({ cartas }) {
         const angulo = frac * giroMax;
         const caida = frac * frac * caidaMax;
         const activa = encima === i;
+        let x = pos * sep;
+        if (encima !== null && !activa) {
+          const lejos = i - encima;
+          x += Math.sign(lejos) * w * CORRIDA * 0.82 ** (Math.abs(lejos) - 1);
+          // Sin pasarse del borde: las de la punta quedan apiladas, en orden.
+          const tope = medio * sep + w * APERTURA;
+          x = Math.max(-tope + i * 2, Math.min(tope - (n - 1 - i) * 2, x));
+        }
         return (
           <div
             key={`${c.nombre}-${i}`}
@@ -93,7 +107,7 @@ export default function Abanico({ cartas }) {
             style={{
               "--giro": `${angulo}deg`,
               "--caida": `${caida}px`,
-              "--x": `${pos * sep}px`,
+              "--x": `${x}px`,
               bottom: `${abajo}px`,
               zIndex: activa ? 100 : i,
             }}
@@ -105,7 +119,7 @@ export default function Abanico({ cartas }) {
             aria-label={c.nombre}
           >
             {c.imagen
-              ? <img src={c.imagen} alt="" draggable="false" />
+              ? <Imagen src={c.imagen} draggable="false" />
               : <div className="abanico-sinimagen">{c.nombre}</div>}
             {activa && (
               <span className={`abanico-nombre${frac < -0.6 ? " izq" : frac > 0.6 ? " der" : ""}`} role="tooltip">{c.nombre}</span>

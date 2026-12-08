@@ -1,3 +1,4 @@
+import { Imagen } from "../compartido/Esqueleto.jsx";
 import { pesos } from "../compartido/formato.js";
 
 /* Cajón del carrito. Se despliega desde la derecha y lista lo que hay
@@ -24,7 +25,7 @@ export default function Carrito({ items, onQuitar, onVaciar, onFinalizar, onCerr
               {items.map((i) => (
                 <li key={i.id}>
                   {i.imagen
-                    ? <img src={i.imagen} alt="" />
+                    ? <Imagen src={i.imagen} />
                     : <div className="cajon-sinimagen" />}
                   <div className="cajon-datos">
                     <p className="cajon-nombre">{i.nombre}</p>

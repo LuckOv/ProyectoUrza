@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { Imagen } from "../compartido/Esqueleto.jsx";
 import { dolares, pesos } from "../compartido/formato.js";
 
 /* Imagen de carta que se inclina siguiendo el puntero y se levanta al pasarle
@@ -46,7 +47,7 @@ export function CartaInclinable({ imagen, nombre, ancho, acabado = "normal" }) {
         style={{ transform: `rotateX(${giro.x}deg) rotateY(${giro.y}deg)` }}
       >
         {imagen ? (
-          <img src={imagen} alt={nombre} draggable="false" />
+          <Imagen src={imagen} alt={nombre} draggable="false" />
         ) : (
           <div className="carta3d-sinimagen">{nombre}</div>
         )}

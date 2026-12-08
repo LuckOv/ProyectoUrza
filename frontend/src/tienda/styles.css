@@ -94,12 +94,14 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   z-index: 1;
   width: min(720px, 100%);
   height: 100%;
-  padding: 6vh 24px 5vh;
+  /* Abajo se deja más aire: el borde del marco mide 5vh y los botones del pie
+     quedaban apoyados encima. */
+  padding: 6vh 24px 8vh;
   display: flex;
   flex-direction: column;
 }
 
-.centro.vacio { justify-content: center; }
+.centro.vacio { justify-content: center; overflow-y: auto; scrollbar-width: none; }
 
 /* --- título (logo) --- */
 .titulo {
@@ -113,7 +115,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   height: 54px;
   width: auto;
   max-width: 100%;
-  filter: drop-shadow(0 3px 8px rgba(20, 10, 4, 0.55));
+  /* Sombra negra en dos capas: una pegada al borde, que lo despega del cuero,
+     y otra más abierta. */
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.7)) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.55));
 }
 .centro.vacio .titulo { margin-bottom: 18px; }
 .centro.vacio .titulo-logo { height: clamp(72px, 15vh, 150px); }
@@ -223,7 +227,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   align-items: center;
   gap: 8px;
   margin-top: 14px;
-  padding: 6px 6px 6px 20px;
+  padding: 6px 12px 6px 7px;
   /* Sin backdrop-filter: el desenfoque de lo que pasa por detrás (cartas 3D
      con brillo) dejaba rayas en la barra en Chrome. Más opaca, se ve igual. */
   background: rgba(28, 15, 8, 0.9);
@@ -303,8 +307,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   flex-wrap: wrap;
   gap: 8px 14px;
 }
+.pie-acciones { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .ofrecer-carta {
-  margin-top: 12px;
   padding: 6px 14px;
   border-radius: 16px;
   border: 1px solid rgba(212, 175, 110, 0.5);
@@ -317,6 +321,35 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 .ofrecer-carta:hover:not(:disabled) { background: rgba(28, 15, 8, 0.92); border-color: var(--oro); }
 .ofrecer-carta:disabled { opacity: 0.5; }
 
+/* --- botón de Telegram --- */
+.telegram {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  border: 1px solid rgba(212, 175, 110, 0.5);
+  background: rgba(28, 15, 8, 0.7);
+  color: var(--crema);
+  font-family: var(--titulo);
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+.telegram.con-texto { height: 38px; padding: 0 18px 0 10px; border-radius: 19px; }
+.telegram:hover { background: rgba(28, 15, 8, 0.92); border-color: var(--oro); }
+/* El logo es un SVG de un solo color: se usa de molde y se pinta desde acá. */
+.telegram-logo {
+  width: 20px;
+  height: 20px;
+  background: #4db5ea;
+  -webkit-mask: url("/telegram.svg") center / contain no-repeat;
+  mask: url("/telegram.svg") center / contain no-repeat;
+}
+.sugerencias-telegram { margin-top: 12px; padding-left: 4px; }
+
 @media (prefers-reduced-motion: reduce) {
   .bolitas { display: none; }
   .puntos::after { animation: none; content: "..."; }
@@ -324,8 +357,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 }
 
 @media (max-width: 640px) {
-  .centro { padding: 4vh 14px; }
-  .barra { padding-left: 16px; }
+  .centro { padding: 4vh 14px 7vh; }
 }
 
 
@@ -335,15 +367,16 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 
 .barra-superior {
   position: absolute;
-  top: 18px;
-  right: 26px;
+  /* Adentro de la esquina del marco, lejos del remache. El marco se estira con
+     la ventana, por eso va en porcentajes. */
+  top: 10vh;
+  right: 6.5vw;
   z-index: 3;
   display: flex;
   align-items: center;
   gap: 14px;
 }
 
-/* El botón del carrito aparece recién cuando hay algo adentro. */
 .carrito-boton {
   position: relative;
   display: grid;
@@ -356,7 +389,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   color: var(--crema);
   cursor: var(--clic);
   cursor: var(--clic-hd);
-  animation: aparecer-carrito 0.32s ease-out;
 }
 .carrito-boton:hover { border-color: rgba(212, 175, 110, 0.85); }
 
@@ -376,10 +408,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   place-items: center;
 }
 
-@keyframes aparecer-carrito {
-  from { opacity: 0; transform: scale(0.6); }
-  to   { opacity: 1; transform: scale(1); }
-}
 .carrito-boton.latido { animation: latido 0.6s ease-out; }
 @keyframes latido {
   0%, 100% { transform: scale(1); }
@@ -429,6 +457,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 .carta3d-cuerpo img {
   display: block;
   width: 100%;
+  aspect-ratio: 488 / 680;      /* reserva el lugar: si no, la charla salta al cargar la imagen */
   border-radius: 9px;
 }
 
@@ -616,6 +645,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   transform: translateX(var(--x)) translateY(calc(var(--caida) - 22px)) rotate(var(--giro)) scale(1.08);
   box-shadow: 0 18px 34px rgba(12, 6, 2, 0.7), 0 0 0 2px var(--oro);
 }
+/* Zona invisible abajo: como la carta sube, si el cursor estaba en el borde de
+   abajo se quedaba afuera y la carta temblaba. */
+.abanico-carta.activa::after { content: ""; position: absolute; inset: 100% 0 auto; height: 28px; }
 .abanico-carta img, .abanico-sinimagen {
   display: block;
   width: 100%;
@@ -790,8 +822,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 .propuesta-fila { display: flex; gap: 10px; }
 .propuesta-fila > label, .propuesta-campo { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .propuesta label > span { font-size: 0.8rem; color: #6b5335; font-weight: 600; }
+.propuesta-fila > label:has(.propuesta-precio) { flex: 1.6; }
 .propuesta-precio { display: flex; gap: 4px; }
-.propuesta-precio select { width: 72px; flex: 0 0 auto; }
+.propuesta-precio select { width: 84px; flex: 0 0 auto; }
 .propuesta-error { color: #8c2216; font-size: 0.88rem; }
 .propuesta-enviar {
   align-self: flex-start; padding: 10px 20px; border: 0; border-radius: 20px;
@@ -940,8 +973,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   border: 1px solid rgba(212, 175, 110, 0.35);
   background: rgba(44, 25, 14, 0.85);
   color: var(--oro);
-  cursor: pointer;
-  transition: all 0.2s ease;
+  cursor: var(--clic);
+  cursor: var(--clic-hd);
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
   flex-shrink: 0;
   margin-right: 6px;
 }
@@ -952,7 +986,74 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 }
 .boton-camara:disabled {
   opacity: 0.5;
-  cursor: not-allowed;
+  cursor: default;
+}
+
+/* Cartelito que explica la cámara: aparece al pasar el cursor o al llegar con Tab. */
+.barra { position: relative; }
+.ayuda-foto {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 12px);
+  z-index: 5;
+  width: min(330px, 100%);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 175, 110, 0.55);
+  background: rgba(28, 15, 8, 0.97);
+  box-shadow: 0 10px 26px rgba(12, 6, 2, 0.55);
+  color: var(--crema);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 0.16s ease-out, transform 0.16s ease-out, visibility 0.16s;
+}
+.ayuda-foto::after {           /* la puntita que señala la cámara */
+  content: "";
+  position: absolute;
+  left: 22px;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  border: solid rgba(212, 175, 110, 0.55);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.ayuda-foto strong { font-family: var(--titulo); font-weight: 400; font-size: 1.05rem; color: var(--oro); }
+.ayuda-foto small { margin-top: 3px; font-size: 0.8rem; color: var(--crema-apagada); }
+.boton-camara:focus-visible + .ayuda-foto { opacity: 1; visibility: visible; transform: none; }
+@media (hover: hover) {
+  .boton-camara:hover + .ayuda-foto { opacity: 1; visibility: visible; transform: none; }
+}
+
+/* Al arrastrar una imagen sobre la página. */
+.soltar {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(16, 8, 3, 0.68);
+  pointer-events: none;
+}
+.soltar p {
+  margin: 0;
+  padding: 44px 56px;
+  border: 2px dashed var(--oro);
+  border-radius: 20px;
+  background: rgba(28, 15, 8, 0.85);
+  color: var(--crema);
+  font-family: var(--titulo);
+  font-size: 1.5rem;
+  text-align: center;
 }
 
 .preview-foto-adjunta {
@@ -991,10 +1092,13 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   color: #ff8585;
 }
 
+/* La foto la manda el jugador: va a la derecha, como sus mensajes. */
 .mensaje-foto {
-  margin-bottom: 8px;
+  align-self: flex-end;
+  margin: 6px 0;
 }
 .mensaje-foto img {
+  display: block;
   max-width: 220px;
   max-height: 220px;
   border-radius: 8px;
@@ -1006,6 +1110,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
 @media (prefers-reduced-motion: reduce) {
   .carta3d-cuerpo, .carta3d-marco { transition: none; }
   .carrito-boton, .velo, .cajon, .aviso { animation: none; }
+  .ayuda-foto, .abanico-carta { transition: none; }
 }
 
 @media (max-width: 640px) {
@@ -1013,5 +1118,5 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabl
   .carta3d-marco { width: 140px; }
   .carta3d-variante { width: 112px; }
   .carta3d-variante .carta3d-marco { width: 104px; }
-  .barra-superior { top: 10px; right: 14px; }
+  .barra-superior { top: 4vh; right: 7vw; }
 }

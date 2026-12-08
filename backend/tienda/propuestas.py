@@ -33,7 +33,7 @@ _VENDER = re.compile(
     # "tengo X a/por <precio>": el número tiene que parecer un precio (con
     # moneda, en miles o de 3 cifras o más). Así "tengo 3 vidas y mi rival está
     # a 5" o "le hacen daño a 2 criaturas" (preguntas de reglas) no cuentan.
-    r"tengo\b.{0,80}?\b(?:a|por)\s*(?:\$|u\$s|us\$|usd)\s*\d+|"
+    r"tengo\b.{0,80}?\b(?:a|por)\s*(?:\$|ars\s*\$?|u\$s|us\$|usd)\s*\d+|"
     r"tengo\b.{0,80}?\b(?:a|por)\s*\d+(?:[.,]\d+)?\s*(?:pesos|ars|usd|d[oó]lares|lucas|mil|k)|"
     r"tengo\b.{0,80}?\b(?:a|por)\s*(?:\d{1,3}(?:[.,]\d{3})+|\d{3,})|"
     r"tengo\b.{0,80}?\bpsa\s*\d+|"
@@ -43,7 +43,7 @@ _VENDER = re.compile(
 _NO_VENDER = re.compile(r"\b(venden|vend[eé]s|tienen a la venta|tenés a la venta)\b", re.IGNORECASE)
 _GRADO = re.compile(r"\bpsa\s*(10|[1-9])\b", re.IGNORECASE)
 _PRECIO = re.compile(
-    r"(?:(?P<pre>u\$s|us\$|usd|\$)\s*)?(?P<num>\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(?P<post>usd|d[oó]lares|u\$s|pesos|ars|lucas|mil)?",
+    r"(?:(?P<pre>u\$s|us\$|usd|ars\s*\$?|\$)\s*)?(?P<num>\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(?P<post>usd|d[oó]lares|u\$s|pesos|ars|lucas|mil)?",
     re.IGNORECASE,
 )
 _RELLENO = {"una", "un", "unas", "unos", "carta", "cartas", "algo", "esto", "esta", "eso", "mi", "mis", "la", "el", "les", "te"}
@@ -91,7 +91,7 @@ def datos_desde_texto(texto: str) -> dict:
     carta = ""
     c = re.search(
         r"(?:tengo|vendo|vender(?:les|te|le)?|ofrecer(?:les|te)?|ofrezco|compr\w*)\s+(?P<c>.+?)"
-        r"(?=\s+(?:psa|en\s+psa|sin\s+graduar|a\s+\$?\d|por\s+\$?\d|en\s+\$?\d|a\s+u|que|y\s|,)|[,.!?]|$)",
+        r"(?=\s+(?:psa|en\s+psa|sin\s+graduar|(?:a|por|en)\s+(?:ars\s*)?\$?\s*\d|a\s+u|que|y\s|,)|[,.!?]|$)",
         t, re.IGNORECASE,
     )
     if c:
@@ -167,7 +167,7 @@ def crear(thread_id: str | None, nombre: str, apellido: str, email: str, scryfal
              (comentario or "").strip(), base.ahora_iso(), base.ahora_iso()),
         )
         pid = cur.lastrowid
-        simbolo = "US$" if moneda == "USD" else "$"
+        simbolo = "US$" if moneda == "USD" else "ARS$"
         base.registrar_movimiento(
             "propuesta", f"Propuesta #{pid}: {imp['nombre']} ({grado})",
             f"{nombre.strip()} {apellido.strip()} ofrece {int(cantidad)} a {simbolo} "

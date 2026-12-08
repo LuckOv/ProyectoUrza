@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { dolares, numero, pesos } from "../compartido/formato.js";
 import AgregarCarta from "./AgregarCarta.jsx";
+import { Imagen } from "../compartido/Esqueleto.jsx";
 import * as api from "./api.js";
 import {
   Confirmar, Etiqueta, EtiquetaStock, Icono, Modal, NotaSugerencia, useAviso, usePrecioSugerido, textoAlerta,
@@ -254,8 +256,11 @@ function PreciosARevisar({ items, umbral, onActualizar, onMantener, onRefrescar,
 }
 
 export default function Inventario() {
-  const [datos, setDatos] = useState(null);
-  const [error, setError] = useState("");
+  // En caché: al volver de otra pestaña la grilla aparece al instante y se actualiza por atrás.
+  const consulta = useQuery({ queryKey: ["inventario"], queryFn: () => api.inventario() });
+  const datos = consulta.data ?? null;
+  const error = consulta.error?.message ?? "";
+  const cargar = () => consulta.refetch();
   const [q, setQ] = useState("");
   const [verFiltros, setVerFiltros] = useState(false);
   const [estado, setEstado] = useState("");
@@ -265,16 +270,6 @@ export default function Inventario() {
   const [modal, setModal] = useState(null);     // "agregar" | "editar" | "grado" | "borrar"
   const [avisar, aviso] = useAviso();
   const [refrescando, setRefrescando] = useState(false);
-
-  async function cargar() {
-    try {
-      setDatos(await api.inventario());
-      setError("");
-    } catch (e) {
-      setError(e.message);
-    }
-  }
-  useEffect(() => { cargar(); }, []);
 
   // El filtro es local: el inventario de una tienda entra entero en memoria
   // y así la búsqueda responde a cada tecla.
@@ -420,7 +415,19 @@ export default function Inventario() {
       </div>
 
       {error && <p className="hoja error-texto">{error}</p>}
-      {!datos && !error && <p className="cargando">Cargando inventario…</p>}
+      {!datos && !error && (
+        <ul className="grilla-cartas" aria-label="Cargando inventario" aria-busy="true">
+          {Array.from({ length: 12 }, (_, i) => (
+            <li key={i}>
+              <div className="ficha">
+                <div className="ficha-img esqueleto" style={{ borderRadius: 8 }} />
+                <div className="esqueleto esqueleto-linea" style={{ width: "75%" }} />
+                <div className="esqueleto esqueleto-linea fina" style={{ width: "50%" }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {datos && items.length === 0 && (
         <div className="hoja vacio">
@@ -441,7 +448,7 @@ export default function Inventario() {
                 onDoubleClick={() => { setElegidas(new Set([c.id])); setModal("editar"); }}
               >
                 <div className="ficha-img">
-                  {c.imagen ? <img src={c.imagen} alt="" loading="lazy" /> : <div className="ficha-sinimg">{c.nombre}</div>}
+                  {c.imagen ? <Imagen src={c.imagen} loading="lazy" /> : <div className="ficha-sinimg">{c.nombre}</div>}
                   <input
                     type="checkbox"
                     className="ficha-check"

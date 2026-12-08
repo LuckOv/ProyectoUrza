@@ -40,11 +40,27 @@ def url_api(metodo: str) -> str:
     return f"https://api.telegram.org/bot{token_bot()}/{metodo}"
 
 
+LARGO_MAXIMO = 4000   # Telegram rechaza los mensajes de más de 4096 caracteres
+
+
+def _en_partes(texto: str) -> list[str]:
+    """Corta un texto largo (ej. el análisis de una mesa) en mensajes, en lo posible al final de un renglón."""
+    partes = []
+    while len(texto) > LARGO_MAXIMO:
+        corte = texto.rfind("\n", 1, LARGO_MAXIMO)
+        corte = corte if corte > 0 else LARGO_MAXIMO
+        partes.append(texto[:corte])
+        texto = texto[corte:].lstrip("\n")
+    return partes + [texto] if texto or not partes else partes
+
+
 def enviar_mensaje(chat_id: int | str, texto: str, parse_mode: str = "Markdown", disable_preview: bool = True) -> bool:
-    """Envía un mensaje de texto a un chat o grupo de Telegram."""
+    """Envía un mensaje de texto a un chat o grupo de Telegram (en varias partes si es muy largo)."""
     tok = token_bot()
     if not tok or not chat_id:
         return False
+    if len(texto) > LARGO_MAXIMO:
+        return all([enviar_mensaje(chat_id, p, parse_mode, disable_preview) for p in _en_partes(texto)])
 
     payload = {
         "chat_id": str(chat_id),
@@ -138,6 +154,13 @@ def descargar_archivo(file_id: str) -> tuple[bytes, str] | None:
         return None
 
 
+def _monto(valor, moneda: str = "ARS") -> str:
+    if moneda == "USD":
+        return "US$ " + f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    from tienda import inventario
+    return inventario.pesos(valor)
+
+
 def notificar_dueno(texto: str, parse_mode: str = "Markdown") -> bool:
     """Envía una notificación directa al chat personal del dueño."""
     oid = owner_id()
@@ -162,7 +185,7 @@ def notificar_pedido(pedido: dict) -> bool:
         f"🛒 *¡NUEVO PEDIDO #{pedido.get('id', '?')}!*\n\n"
         f"👤 *Cliente:* {pedido.get('nombre', '')} {pedido.get('apellido', '')}\n"
         f"📅 *Retiro:* {pedido.get('fecha_retiro', '')} a las {pedido.get('hora_retiro', '')} hs\n"
-        f"💰 *Total:* ${pedido.get('total', 0):,.0f} ARS\n"
+        f"💰 *Total:* {_monto(pedido.get('total', 0))}\n"
         f"📋 *Items:*\n{detalle_items}\n\n"
         f"ℹ️ _Revisalo en Mesa Central o respondé /pedidos para ver los pendientes._"
     )
@@ -180,7 +203,7 @@ def notificar_propuesta(propuesta: dict) -> bool:
         f"✉️ *Contacto:* {propuesta.get('email', '')}\n"
         f"🃏 *Carta:* *{propuesta.get('carta', 'Desconocida')}* ({propuesta.get('grado', 'Sin graduar')})\n"
         f"📦 *Cantidad:* {propuesta.get('cantidad', 1)} copia(s)\n"
-        f"💵 *Pide:* {propuesta.get('moneda', 'ARS')} ${propuesta.get('precio', 0):,.2f}\n\n"
+        f"💵 *Pide:* {_monto(propuesta.get('precio', 0), propuesta.get('moneda', 'ARS'))}\n\n"
         f"ℹ️ _Entrá a Mesa Central -> Propuestas para aceptarla o rechazarla._"
     )
     return notificar_dueno(mensaje)

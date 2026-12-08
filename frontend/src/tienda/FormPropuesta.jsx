@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import * as api from "./api.js";
+import { consultas, DIEZ_MINUTOS } from "../compartido/consultas.js";
+import { Imagen } from "../compartido/Esqueleto.jsx";
 import { dolares } from "../compartido/formato.js";
 
 const GRADOS = ["Sin graduar", ...Array.from({ length: 10 }, (_, i) => `PSA ${10 - i}`)];
@@ -46,7 +48,7 @@ export default function FormPropuesta({ inicial = {}, threadId, onEnviada }) {
     const n = ++pedido.current;
     setBuscando(true);
     const espera = setTimeout(() => {
-      api.autocompletarCartas(t)
+      consultas.fetchQuery({ queryKey: ["autocompletar", t.toLowerCase()], queryFn: () => api.autocompletarCartas(t), staleTime: DIEZ_MINUTOS })
         .then((r) => { if (n === pedido.current) { setSugerencias(r.nombres); setResaltada(0); } })
         .catch(() => {})
         .finally(() => n === pedido.current && setBuscando(false));
@@ -62,7 +64,7 @@ export default function FormPropuesta({ inicial = {}, threadId, onEnviada }) {
     setImpresiones(null);
     setFiltroSet("");
     try {
-      const r = await api.impresionesCartas(n);
+      const r = await consultas.fetchQuery({ queryKey: ["impresiones", n], queryFn: () => api.impresionesCartas(n), staleTime: DIEZ_MINUTOS });
       setImpresiones(r.impresiones);
       if (r.impresiones.length === 1) setElegida(r.impresiones[0]);
     } catch (e) {
@@ -121,7 +123,7 @@ export default function FormPropuesta({ inicial = {}, threadId, onEnviada }) {
         <h3>Propuesta #{enviada.id} enviada</h3>
         <p>
           {enviada.cantidad} × {enviada.carta} ({enviada.set_nombre} · {enviada.grado}) a{" "}
-          {enviada.moneda === "USD" ? "US$" : "$"} {Number(enviada.precio).toLocaleString("es-AR")} c/u.
+          {enviada.moneda === "USD" ? "US$" : "ARS$"} {Number(enviada.precio).toLocaleString("es-AR")} c/u.
           La revisamos y te respondemos a <strong>{enviada.email}</strong>.
         </p>
       </div>
@@ -186,7 +188,11 @@ export default function FormPropuesta({ inicial = {}, threadId, onEnviada }) {
               />
             )}
           </div>
-          {!impresiones && <p className="propuesta-ayuda">Buscando ediciones…</p>}
+          {!impresiones && (
+            <ul className="propuesta-impresiones" aria-label="Buscando ediciones" aria-busy="true">
+              {Array.from({ length: 4 }, (_, i) => <li key={i}><div className="propuesta-sinimg esqueleto" /></li>)}
+            </ul>
+          )}
           {impresiones?.length === 0 && <p className="propuesta-ayuda">No encontramos ediciones de esa carta.</p>}
           {impresiones?.length > 0 && (
             <ul className="propuesta-impresiones">
@@ -198,7 +204,7 @@ export default function FormPropuesta({ inicial = {}, threadId, onEnviada }) {
                     onClick={() => setElegida(imp)}
                     title={`${imp.set_nombre} #${imp.numero}`}
                   >
-                    {imp.imagen_chica ? <img src={imp.imagen_chica} alt="" loading="lazy" /> : <span className="propuesta-sinimg">{imp.nombre}</span>}
+                    {imp.imagen_chica ? <Imagen src={imp.imagen_chica} loading="lazy" /> : <span className="propuesta-sinimg">{imp.nombre}</span>}
                     <span className="propuesta-set">{imp.set_codigo} · #{imp.numero}</span>
                     <span className="propuesta-set-nombre">{imp.set_nombre}</span>
                     {imp.precio_usd != null && <span className="propuesta-mercado">Mercado {dolares(imp.precio_usd)}</span>}
@@ -223,7 +229,7 @@ export default function FormPropuesta({ inicial = {}, threadId, onEnviada }) {
         <label><span>Precio c/u</span>
           <div className="propuesta-precio">
             <select value={moneda} onChange={(e) => setMoneda(e.target.value)} aria-label="Moneda">
-              <option value="ARS">$</option>
+              <option value="ARS">ARS$</option>
               <option value="USD">US$</option>
             </select>
             <input type="number" min="0" step="0.01" value={precio} onChange={(e) => setPrecio(e.target.value)} />
