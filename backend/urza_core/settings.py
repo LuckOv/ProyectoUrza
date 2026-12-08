@@ -83,6 +83,11 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Las fotos para Karn viajan en base64 dentro del JSON de /chat. El tope de
+# Django es 2,5 MB y una foto de celular lo pasa: se sube a 15 MB. (El front
+# igual las achica antes de mandarlas.)
+DATA_UPLOAD_MAX_MEMORY_SIZE = 15 * 1024 * 1024
+
 # --- Políticas de Ciberseguridad Activas ---
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True

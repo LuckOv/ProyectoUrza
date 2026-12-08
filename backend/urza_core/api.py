@@ -6,12 +6,14 @@ import re
 from datetime import timedelta
 from typing import Optional
 
+from django.core.exceptions import RequestDataTooBig
 from django.http import HttpResponse
 from django_ratelimit.core import is_ratelimited
 from langchain_core.messages import HumanMessage
 from ninja import Header, NinjaAPI, Router, Schema
 from ninja.errors import HttpError
 from ninja.security import APIKeyHeader
+from pydantic import Field
 
 from panel import bot
 from tienda import base, cartas, inventario, propuestas, tienda
@@ -35,6 +37,11 @@ def valor_error_handler(request, exc):
     return api.create_response(request, {"detail": str(exc)}, status=400)
 
 
+@api.exception_handler(RequestDataTooBig)
+def muy_grande_handler(request, exc):
+    return api.create_response(request, {"detail": "La foto es demasiado pesada. Probá con una más chica."}, status=413)
+
+
 # --- Seguridad y Autenticación del Vendedor ---
 class VendedorAuth(APIKeyHeader):
     param_name = "X-Vendedor-Clave"
@@ -46,14 +53,18 @@ class VendedorAuth(APIKeyHeader):
         return None
 
 
+# En las rutas con un número va siempre {int:...}: si no, Django toma
+# "/inventario/borrar" como si "borrar" fuera un item_id y responde 405.
 vendedor_router = Router(auth=VendedorAuth())
 vendedor_publico = Router()
 
 
 # --- Esquemas Pydantic / Ninja ---
 class Consulta(Schema):
-    thread_id: str
-    texto: str
+    thread_id: str = Field(min_length=1, max_length=100)
+    # Tope de largo: un mensaje gigante se come el cupo de tokens de Groq.
+    # Puede venir vacío sólo si hay foto (se controla en /chat).
+    texto: str = Field(max_length=2000)
     imagen_base64: Optional[str] = None
 
 
@@ -302,8 +313,22 @@ def _obtener_grafo():
     return _grafo
 
 
+def _recordar_foto(consulta: Consulta, respuesta: str):
+    """Anota el turno de la foto en la charla: Karn responde sin pasar por el
+    grafo, y si no se guardara, un "sí, sumala" no tendría a qué referirse."""
+    try:
+        from agentes.graph import recordar_turno
+        dijo = f"[Mandó una foto] {consulta.texto or ''}".strip()
+        recordar_turno(consulta.thread_id, dijo, respuesta)
+    except Exception as e:
+        print(f"[chat] No pude guardar el turno de la foto: {type(e).__name__}: {e}")
+
+
 @api.post("/chat")
 def chat(request, consulta: Consulta):
+    if not consulta.texto and not consulta.imagen_base64:
+        raise HttpError(422, "Escribí un mensaje o mandá una foto.")
+
     # Rate limiting: 45 consultas por minuto por IP para proteger tokens de Groq
     if is_ratelimited(request, group="chat", key="ip", rate="45/m", increment=True):
         return {
@@ -330,9 +355,11 @@ def chat(request, consulta: Consulta):
                 res_mesa = karn.analizar_mesa_y_jugada(img_bytes, consulta.texto, mime)
                 if not res_mesa.get("exito"):
                     return {**vacia, "error": res_mesa.get("error", "Error de visión")}
+                msg = f"**Karn (Análisis de mesa):**\n{res_mesa['analisis_mesa']}\n\n**Ajani (Dictamen de reglas):**\n{res_mesa['dictamen_reglas']}"
+                _recordar_foto(consulta, msg)
                 return {
                     **vacia,
-                    "texto": f"**Karn (Análisis de mesa):**\n{res_mesa['analisis_mesa']}\n\n**Ajani (Dictamen de reglas):**\n{res_mesa['dictamen_reglas']}",
+                    "texto": msg,
                     "herramientas": [{"nombre": "analizar_mesa_karn", "argumentos": {}, "resultado": "Mesa analizada con éxito"}],
                     "agentes": ["Karn", "Ajani"],
                 }
@@ -342,14 +369,9 @@ def chat(request, consulta: Consulta):
                     return {**vacia, "error": res_carta.get("error", "Error de visión")}
 
                 nombre = res_carta["nombre"]
-                if res_carta["en_stock"]:
-                    desde = f" (desde ${res_carta['variantes'][0]['precio_ars']})" if res_carta["variantes"] else ""
-                    stock_msg = f"Tenemos {res_carta['unidades_stock']} unidades en stock en la tienda{desde}. ¿Querés que te la sume al carrito?"
-                else:
-                    stock_msg = "No nos queda stock en este momento en la tienda."
-
                 desc = f" {res_carta['detalles']}" if res_carta.get("detalles") else ""
-                msg = f"Karn observó la carta: es **{nombre}** ({res_carta.get('set_codigo') or 's/set'}, {res_carta.get('grado', 'Sin graduar')}).{desc}\n\n{stock_msg}"
+                msg = f"Karn observó la carta: es **{nombre}** ({res_carta['edicion'] or 'edición sin identificar'}, {res_carta['grado']}).{desc}\n\n{karn.frase_stock(res_carta)}"
+                _recordar_foto(consulta, msg)
 
                 return {
                     **vacia,
@@ -480,7 +502,7 @@ def alta_carta(request, datos: AltaCarta):
         raise HttpError(400, str(e))
 
 
-@vendedor_router.patch("/inventario/{item_id}")
+@vendedor_router.patch("/inventario/{int:item_id}")
 def editar_carta(request, item_id: int, datos: EdicionCarta):
     try:
         return inventario.editar(item_id, datos.grado, datos.precio_usd, datos.cantidad, datos.motivo)
@@ -488,7 +510,7 @@ def editar_carta(request, item_id: int, datos: EdicionCarta):
         raise HttpError(400, str(e))
 
 
-@vendedor_router.post("/inventario/{item_id}/variante")
+@vendedor_router.post("/inventario/{int:item_id}/variante")
 def nueva_variante(request, item_id: int, datos: NuevaVariante):
     try:
         return inventario.agregar_variante(item_id, datos.grado, datos.cantidad, datos.precio_usd)
@@ -496,7 +518,7 @@ def nueva_variante(request, item_id: int, datos: NuevaVariante):
         raise HttpError(400, str(e))
 
 
-@vendedor_router.post("/inventario/{item_id}/mantener-precio")
+@vendedor_router.post("/inventario/{int:item_id}/mantener-precio")
 def mantener_precio(request, item_id: int):
     try:
         return inventario.mantener_precio(item_id)
@@ -533,12 +555,26 @@ def autocompletar(request, q: str):
     return {"nombres": cartas.autocompletar(q)}
 
 
+@vendedor_router.get("/scryfall/buscar")
+def buscar_cartas(request, q: str):
+    """Enter en "Agregar carta" sin elegir de la lista: todas las cartas con ese nombre."""
+    return {"cartas": cartas.cartas_con_nombre(q)}
+
+
 @vendedor_router.get("/scryfall/impresiones")
 def impresiones(request, nombre: str):
+    # El nombre puede venir de la lista de Scryfall (exacto) o escrito a mano
+    # y confirmado con Enter: en ese caso se resuelve como en el chat
+    # (español, errores de tipeo, nombre incompleto) y se usa el oficial.
     lista = cartas.impresiones(nombre)
+    oficial = nombre
     if not lista:
-        raise HttpError(404, f"Scryfall no devolvió impresiones de '{nombre}'.")
-    return {"impresiones": lista, "dolar": inventario.valor_dolar()}
+        oficial = cartas.resolver_nombre(nombre) or nombre
+        if oficial != nombre:
+            lista = cartas.impresiones(oficial)
+    if not lista:
+        raise HttpError(404, f"Scryfall no encontró ninguna carta llamada '{nombre}'.")
+    return {"nombre": lista[0]["nombre"] or oficial, "impresiones": lista, "dolar": inventario.valor_dolar()}
 
 
 # --- Pedidos Vendedor ---
@@ -560,7 +596,7 @@ def nuevo_pedido(request, datos: NuevoPedido):
         raise HttpError(409, str(e))
 
 
-@vendedor_router.patch("/pedidos/{pedido_id}")
+@vendedor_router.patch("/pedidos/{int:pedido_id}")
 def cambiar_pedido(request, pedido_id: int, datos: CambioPedido):
     try:
         return tienda.actualizar_pedido(
@@ -670,7 +706,7 @@ def ver_propuestas(request, estado: Optional[str] = None, q: Optional[str] = Non
             "nuevas": propuestas.contar_nuevas(), "dolar": inventario.valor_dolar()}
 
 
-@vendedor_router.patch("/propuestas/{pid}")
+@vendedor_router.patch("/propuestas/{int:pid}")
 def cambiar_propuesta(request, pid: int, datos: CambioPropuesta):
     try:
         return propuestas.actualizar(pid, datos.estado, datos.comentario)
@@ -678,7 +714,7 @@ def cambiar_propuesta(request, pid: int, datos: CambioPropuesta):
         raise HttpError(400, str(e))
 
 
-@vendedor_router.post("/propuestas/{pid}/al-inventario")
+@vendedor_router.post("/propuestas/{int:pid}/al-inventario")
 def propuesta_al_inventario(request, pid: int, datos: PropuestaAlInventario):
     try:
         return propuestas.al_inventario(pid, datos.precio_usd, datos.cantidad)
@@ -686,7 +722,7 @@ def propuesta_al_inventario(request, pid: int, datos: PropuestaAlInventario):
         raise HttpError(400, str(e))
 
 
-@vendedor_router.delete("/propuestas/{pid}")
+@vendedor_router.delete("/propuestas/{int:pid}")
 def borrar_propuesta(request, pid: int):
     propuestas.borrar(pid)
     return {"ok": True}
@@ -772,7 +808,7 @@ def guardar_config(request, datos: ConfiguracionSchema):
                 modo = "manual" if conf["modo"] == "manual" else f"automático ({conf['casa']})"
                 base.registrar_movimiento(
                     "config", "Precio del dólar actualizado",
-                    f"{modo} · ${conf['valor']:,.0f}".replace(",", "."),
+                    f"{modo} · ARS$ {conf['valor']:,.0f}".replace(",", "."),
                 )
     except ValueError as e:
         raise HttpError(400, str(e))
@@ -789,7 +825,7 @@ def actualizar_dolar(request):
     base.guardar_config("dolar", conf)
     base.registrar_movimiento(
         "config", "Cotización del dólar actualizada a mano",
-        f"{conf.get('casa', 'blue')} · ${conf['valor']:,.0f}".replace(",", "."),
+        f"{conf.get('casa', 'blue')} · ARS$ {conf['valor']:,.0f}".replace(",", "."),
     )
     return _config_completa()
 
@@ -817,7 +853,7 @@ def descuento_cartas(request, datos: DescuentoCartas):
     return inventario.listar_descuentos()
 
 
-@vendedor_router.delete("/descuentos/{descuento_id}")
+@vendedor_router.delete("/descuentos/{int:descuento_id}")
 def quitar_descuento(request, descuento_id: int):
     inventario.quitar_descuento(descuento_id)
     return inventario.listar_descuentos()

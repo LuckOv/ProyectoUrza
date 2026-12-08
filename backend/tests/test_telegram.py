@@ -49,7 +49,7 @@ def test_telegram_notificar_pedido_formato(monkeypatch):
     assert "2026-11-10" in texto and "17:30" in texto
     assert "4x *Llanowar Elves*" in texto
     assert "1x *Cavern of Souls*" in texto
-    assert "$50,000" in texto
+    assert "ARS$ 50.000" in texto
 
 
 def test_telegram_notificar_propuesta_formato(monkeypatch):
@@ -85,7 +85,7 @@ def test_telegram_notificar_propuesta_formato(monkeypatch):
     assert "Carlos Gómez" in texto
     assert "Heartfire Hero" in texto
     assert "PSA 9" in texto
-    assert "$1,500.00" in texto
+    assert "ARS$ 1.500" in texto
 
 
 def test_admin_reportes_sin_errores(cliente):

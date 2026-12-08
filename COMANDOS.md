@@ -33,7 +33,7 @@ cd backend
 
 * **Estado de la API:** [http://localhost:8000/salud](http://localhost:8000/salud) (debe devolver `{"ok": true}`)
 * **Documentación interactiva (Swagger / OpenAPI):** [http://localhost:8000/docs](http://localhost:8000/docs)
-* **Panel Django Admin:** [http://localhost:8000/admin/](http://localhost:8000/admin/) (Usuario: `admin` | Clave: `urza123`)
+* **Panel Django Admin:** [http://localhost:8000/admin/](http://localhost:8000/admin/) (antes hay que crear el usuario: ver "Usuario de Django Admin" más abajo)
 * **Bot de Telegram:** ¡Se inicia **automáticamente en segundo plano** al levantar el backend! En cuanto esté operativo, recibirás un mensaje de confirmación `🟢 URZA ONLINE` en tu Telegram personal.
 
 ---
@@ -107,6 +107,14 @@ GEMINI_API_KEY=tu_clave_de_gemini
 VENDEDOR_CLAVE=urza
 ```
 
+### 4. Usuario de Django Admin (opcional, una sola vez por compu)
+Crea las tablas de usuarios de Django en `urza.db` (no toca el inventario ni los pedidos) y te pide nombre y clave:
+```powershell
+cd backend
+..\.venv\Scripts\python.exe manage.py migrate
+..\.venv\Scripts\python.exe manage.py createsuperuser
+```
+
 ---
 
 ## 📚 Ingesta de Bases RAG (Bases Vectoriales Chroma)
@@ -132,7 +140,7 @@ uv run python -m ingesta.ingestar_lore
 
 ## 🧪 Pruebas Automáticas
 
-Para correr la suite completa de pruebas unitarias y de integración (117 tests sin necesidad de internet ni gastar cuota de API):
+Para correr la suite completa de pruebas unitarias y de integración (245 tests sin necesidad de internet ni gastar cuota de API):
 
 ```powershell
 cd backend

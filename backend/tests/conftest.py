@@ -26,7 +26,9 @@ shutil.copytree(ORIGEN, DESTINO, ignore=shutil.ignore_patterns(
 os.chdir(DESTINO)
 os.environ["VENDEDOR_CLAVE"] = "clave-test"
 os.environ["GROQ_API_KEY"] = "falsa"
-os.environ.pop("PRICECHARTING_TOKEN", None)
+os.environ["DJANGO_SETTINGS_MODULE"] = "urza_core.settings"
+for _v in ("PRICECHARTING_TOKEN", "GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_OWNER_ID", "TELEGRAM_GRUPO_ID"):
+    os.environ.pop(_v, None)
 
 # 2. Falsos primero en el path: langchain_groq falso y requests interceptado.
 sys.path.insert(0, str(AQUI / "falsos"))
@@ -34,6 +36,8 @@ sys.path.insert(0, str(DESTINO))
 import red  # noqa: E402
 red.instalar()
 import langchain_groq as groq_falso  # noqa: E402
+import django  # noqa: E402
+django.setup()
 
 CLAVE = {"X-Vendedor-Clave": "clave-test"}
 
@@ -47,6 +51,8 @@ def _reiniciar():
     base.preparar()
     base.guardar_config("dolar", {"modo": "manual", "casa": "blue", "valor": 1000.0, "actualizado": base.ahora_iso()})
     cartas._cache.clear()
+    cartas._respuestas.clear()
+    cartas.PAUSA_429 = 0
     cartas._nombres.clear()
     cartas._acabados.clear()
     cartas._pool_standard.update(total=None, cuando=0.0)
@@ -57,15 +63,38 @@ def _reiniciar():
     red.MOVIDAS.clear()
     groq_falso.GUION.clear()
     groq_falso.LLAMADAS.clear()
+    from django.core.cache import cache
+    cache.clear()             # el límite de mensajes por minuto se cuenta en el caché de Django
+
+
+def _cliente_django():
+    import httpx
+    from urza_core.wsgi import application
+    return httpx.Client(transport=httpx.WSGITransport(app=application), base_url="http://testserver")
 
 
 @pytest.fixture
-def cliente():
+def web():
+    """Sólo la API de Django, para lo que la de FastAPI no tiene (fotos, /admin/)."""
     _reiniciar()
-    from fastapi.testclient import TestClient
-    import api
-    with TestClient(api.app) as c:
+    with _cliente_django() as c:
         yield c
+    groq_falso.GUION.clear()
+
+
+@pytest.fixture(params=["django", "fastapi"])
+def cliente(request):
+    """Cada prueba corre dos veces: contra la API que se usa (Django, manage.py
+    runserver) y contra la anterior (FastAPI, api.py)."""
+    _reiniciar()
+    if request.param == "django":
+        with _cliente_django() as c:
+            yield c
+    else:
+        from fastapi.testclient import TestClient
+        import api
+        with TestClient(api.app) as c:
+            yield c
     groq_falso.GUION.clear()
 
 

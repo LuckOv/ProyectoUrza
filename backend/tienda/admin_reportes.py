@@ -11,9 +11,9 @@ def resumen_ventas() -> str:
     hace_7_dias = (base.ahora() - timedelta(days=7)).date().isoformat()
     hace_30_dias = (base.ahora() - timedelta(days=30)).date().isoformat()
 
-    ventas_hoy = [p for p in pedidos if p.get("creado", "").startswith(hoy_str) and p.get("estado") != "rechazado"]
-    ventas_7d = [p for p in pedidos if p.get("creado", "")[:10] >= hace_7_dias and p.get("estado") != "rechazado"]
-    ventas_30d = [p for p in pedidos if p.get("creado", "")[:10] >= hace_30_dias and p.get("estado") != "rechazado"]
+    ventas_hoy = [p for p in pedidos if p.get("creado", "").startswith(hoy_str) and p.get("estado") != "rechazada"]
+    ventas_7d = [p for p in pedidos if p.get("creado", "")[:10] >= hace_7_dias and p.get("estado") != "rechazada"]
+    ventas_30d = [p for p in pedidos if p.get("creado", "")[:10] >= hace_30_dias and p.get("estado") != "rechazada"]
 
     total_hoy = sum(p.get("total", 0) for p in ventas_hoy)
     total_7d = sum(p.get("total", 0) for p in ventas_7d)
@@ -23,9 +23,9 @@ def resumen_ventas() -> str:
 
     return (
         "📊 *REPORTE DE VENTAS - TIENDA URZA*\n\n"
-        f"• *Hoy:* {len(ventas_hoy)} pedidos — *${total_hoy:,.0f} ARS*\n"
-        f"• *Últimos 7 días:* {len(ventas_7d)} pedidos — *${total_7d:,.0f} ARS*\n"
-        f"• *Últimos 30 días:* {len(ventas_30d)} pedidos — *${total_30d:,.0f} ARS*\n\n"
+        f"• *Hoy:* {len(ventas_hoy)} pedidos — *{inventario.pesos(total_hoy)}*\n"
+        f"• *Últimos 7 días:* {len(ventas_7d)} pedidos — *{inventario.pesos(total_7d)}*\n"
+        f"• *Últimos 30 días:* {len(ventas_30d)} pedidos — *{inventario.pesos(total_30d)}*\n\n"
         f"⏳ *Pedidos pendientes de retiro:* {len(pendientes)}"
     )
 
@@ -41,7 +41,7 @@ def resumen_pedidos_pendientes() -> str:
         lineas.append(
             f"• *#{p['id']}* — {p['nombre']} {p['apellido']}\n"
             f"  📅 Retiro: {p['fecha_retiro']} {p['hora_retiro']} hs\n"
-            f"  💰 Total: ${p['total']:,.0f} ({p['unidades']} cartas)"
+            f"  💰 Total: {inventario.pesos(p['total'])} ({p['unidades']} cartas)"
         )
 
     if len(pedidos) > 10:
@@ -54,7 +54,7 @@ def resumen_alertas() -> str:
     """Lista cartas con stock bajo o precios desfasados con el mercado."""
     items = inventario.listar()
     stock_bajo = [i for i in items if i.get("estado_stock") == "bajo"]
-    sin_stock = [i for i in items if i.get("estado_stock") == "sin_stock"]
+    sin_stock = [i for i in items if i.get("estado_stock") == "sin"]
     alertas_precio = [i for i in items if i.get("alerta_precio")]
 
     lineas = ["⚠️ *ALERTAS DE INVENTARIO:*\n"]

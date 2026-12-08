@@ -174,7 +174,7 @@ def test_quitar_y_ver_carrito(cliente, guion):
     cliente.post(f"/carrito/{_hilo()}", json={"inventario_id": a["id"], "cantidad": 2})
     guion += [tool("ver_carrito"), "Llevás 2."]
     r = chat(cliente, "¿Qué llevo?")
-    assert "Total: $4.000" in r["herramientas"][0]["resultado"]
+    assert "Total: ARS$ 4.000" in r["herramientas"][0]["resultado"]
     guion += [tool("quitar_del_carrito", nombre_carta="get lost"), "Listo."]
     r = chat(cliente, "Sacá el Get Lost")
     assert r["carrito"] == [] and r["carta"] is None

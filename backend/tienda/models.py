@@ -67,7 +67,7 @@ class Pedido(models.Model):
         verbose_name_plural = "Pedidos"
 
     def __str__(self):
-        return f"Pedido #{self.id} - {self.nombre} {self.apellido} (${self.total:,.0f}) [{self.estado}]"
+        return f"Pedido #{self.id} - {self.nombre} {self.apellido} (ARS$ {self.total:,.0f}) [{self.estado}]"
 
 
 class PedidoItem(models.Model):

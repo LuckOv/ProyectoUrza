@@ -14,7 +14,7 @@ function escala(maximo) {
   return { tope, marcas };
 }
 
-const compacto = (v) => (v >= 1_000_000 ? `$ ${numero(v / 1_000_000)} M` : v >= 1000 ? `$ ${numero(v / 1000)} mil` : pesos(v));
+const compacto = (v) => (v >= 1_000_000 ? `ARS$ ${numero(v / 1_000_000)} M` : v >= 1000 ? `ARS$ ${numero(v / 1000)} mil` : pesos(v));
 
 function PorDia({ dias }) {
   const [encima, setEncima] = useState(null);

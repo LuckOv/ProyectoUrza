@@ -1,5 +1,6 @@
 from typing import Annotated
 from typing_extensions import TypedDict
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import StateGraph, START
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -48,3 +49,20 @@ grafo_urza.add_edge("tools", "Ventas")
 from langgraph.checkpoint.memory import MemorySaver
 memoria = MemorySaver()
 app_graph = grafo_urza.compile(checkpointer=memoria)
+
+
+# Tope de lo que se guarda de un turno con foto: el análisis de una mesa es
+# largo y se volvería a mandar a Groq en cada mensaje siguiente.
+MAX_TURNO_FOTO = 1500
+
+
+def recordar_turno(thread_id: str, jugador: str, urza: str) -> None:
+    """Suma a la memoria de la charla un turno que no pasó por el grafo (las
+    fotos las contesta Karn directo). Lo usan la web y el bot de Telegram."""
+    if len(urza) > MAX_TURNO_FOTO:
+        urza = urza[:MAX_TURNO_FOTO] + "…"
+    app_graph.update_state(
+        {"configurable": {"thread_id": thread_id}},
+        {"messages": [HumanMessage(content=jugador), AIMessage(content=urza)]},
+        as_node="Ventas",
+    )

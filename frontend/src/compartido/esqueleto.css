@@ -1,0 +1,17 @@
+/* Esqueletos de carga: los usan la tienda y el panel. */
+.esqueleto {
+  background-color: #c9b48e;
+  background-image: linear-gradient(100deg, rgba(255, 250, 238, 0) 30%, rgba(255, 250, 238, 0.6) 50%, rgba(255, 250, 238, 0) 70%);
+  background-size: 220% 100%;
+  animation: esqueleto 1.3s linear infinite;
+}
+@keyframes esqueleto {
+  from { background-position: 160% 0; }
+  to { background-position: -60% 0; }
+}
+.esqueleto-linea { height: 14px; margin: 5px 0; border-radius: 5px; }
+.esqueleto-linea.fina { height: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto { animation: none; background-image: none; }
+}

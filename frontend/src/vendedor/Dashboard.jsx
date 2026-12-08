@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { dolares, numero, pesos } from "../compartido/formato.js";
 import * as api from "./api.js";
@@ -35,16 +36,30 @@ function Medidor({ etiqueta, valor, maximo, tono, detalle }) {
 }
 
 export default function Dashboard({ ir }) {
-  const [d, setD] = useState(null);
-  const [error, setError] = useState("");
   const [periodo, setPeriodo] = useState(30);
+  const { data: d, error } = useQuery({
+    queryKey: ["dashboard", periodo],
+    queryFn: () => api.dashboard(periodo),
+    placeholderData: keepPreviousData,      // al cambiar el período no se vacía la pantalla
+  });
 
-  useEffect(() => {
-    api.dashboard(periodo).then(setD).catch((e) => setError(e.message));
-  }, [periodo]);
-
-  if (error) return <p className="hoja error-texto">{error}</p>;
-  if (!d) return <p className="cargando">Cargando…</p>;
+  if (!d && error) return <p className="hoja error-texto">{error.message}</p>;
+  if (!d) {
+    return (
+      <section aria-label="Cargando" aria-busy="true">
+        <div className="cabecera"><div><h1>Dashboard</h1></div></div>
+        <div className="tiles">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="hoja tile">
+              <div className="esqueleto esqueleto-linea fina" style={{ width: "70%" }} />
+              <div className="esqueleto esqueleto-linea" style={{ width: "45%", height: 28 }} />
+              <div className="esqueleto esqueleto-linea fina" style={{ width: "60%" }} />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
 
   const maxStock = Math.max(d.stock.disponible, d.stock.reservado, d.stock.vendido_30, 1);
   const std = d.standard;

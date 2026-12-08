@@ -94,7 +94,7 @@ def asesorar_mazo(consulta: str, formato: str = "standard", mazo_actual: str = "
         color_tag = item.get("colores") or "Incolora"
         stock_tienda.append(
             f"- {item['nombre']} ({item['set_nombre'] or 's/set'}, {item['grado']}) [{color_tag}] — "
-            f"EN LA TIENDA: {item['cantidad']} u., desde ${item['precio_ars']:,.0f}"
+            f"EN LA TIENDA: {item['cantidad']} u., {inventario.pesos(item['precio_ars'])}"
         )
         if not any(c["nombre"] == item["nombre"] for c in cartas_abanico):
             cartas_abanico.append({

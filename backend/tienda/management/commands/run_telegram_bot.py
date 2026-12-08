@@ -19,9 +19,9 @@ from django.core.management.base import BaseCommand
 from langchain_core.messages import HumanMessage
 
 from agentes.agent_sales import sin_razonamiento
-from agentes.graph import app_graph
+from agentes.graph import app_graph, recordar_turno
 from agentes import karn, voz
-from tienda import admin_reportes, cartas, telegram_notif
+from tienda import admin_reportes, cartas, inventario, telegram_notif
 
 logger = logging.getLogger("urza.telegram")
 
@@ -453,17 +453,18 @@ class Command(BaseCommand):
         es_mesa = any(p in caption.lower() for p in palabras_mesa)
 
         if es_mesa:
-            res_mesa = karn.analizar_mesa_y_jugada(img_bytes, mime, consulta_jugador=caption or "¿Qué jugadas son válidas?")
+            res_mesa = karn.analizar_mesa_y_jugada(img_bytes, caption or "¿Qué jugadas son válidas?", mime)
             if not res_mesa.get("exito"):
                 telegram_notif.enviar_mensaje(chat_id, f"Karn no pudo analizar el campo de batalla: {res_mesa.get('error')}")
                 return
 
             mensaje = (
                 f"⚔️ *DICTAMEN DE JUGADA Y CAMPO DE BATALLA (Karn + Ajani)*\n\n"
-                f"🏛️ *Permanentes visibles:*\n{res_mesa.get('permanentes', 'No identificados')}\n\n"
-                f"⚖️ *Veredicto del Juez Ajani:*\n{res_mesa.get('dictamen', '')}"
+                f"🏛️ *Permanentes visibles:*\n{res_mesa['analisis_mesa']}\n\n"
+                f"⚖️ *Veredicto del Juez Ajani:*\n{res_mesa['dictamen_reglas']}"
             )
             telegram_notif.enviar_mensaje(chat_id, mensaje)
+            self.recordar_foto(chat_id, caption, mensaje)
 
         else:
             # Identificación de carta y stock
@@ -473,18 +474,21 @@ class Command(BaseCommand):
                 return
 
             nombre = res_carta["nombre"]
-            set_cod = res_carta.get("set_codigo") or "s/set"
+            edicion = res_carta["edicion"] or "edición sin identificar"
             grado = res_carta.get("grado", "Sin graduar")
 
             if res_carta["en_stock"]:
                 vars_info = []
                 for v in res_carta["variantes"]:
-                    vars_info.append(f"• *{v['set_nombre']}* ({v['grado']}): ${v['precio_ars']:,.0f} — {v['cantidad']} u.")
+                    if v["cantidad"] > 0:
+                        vars_info.append(f"• *{v['set_nombre'] or 's/set'}* ({v['grado']}): {inventario.pesos(v['precio_ars'])} — {v['cantidad']} u.")
                 detalles_stock = "\n".join(vars_info)
+                if res_carta["edicion"] and not res_carta["stock_edicion"]:
+                    detalles_stock = "De esa edición no tenemos, pero sí de otra:\n" + detalles_stock
 
                 mensaje = (
                     f"🤖 *Karn ha reconocido la carta:*\n"
-                    f"Es *{nombre}* ({set_cod.upper()}, {grado}).\n\n"
+                    f"Es *{nombre}* ({edicion}, {grado}).\n\n"
                     f"📦 *¡Tenemos stock en la tienda URZA!*\n"
                     f"{detalles_stock}\n\n"
                     f"¿Querés que te reservemos alguna copia?"
@@ -492,8 +496,17 @@ class Command(BaseCommand):
             else:
                 mensaje = (
                     f"🤖 *Karn ha reconocido la carta:*\n"
-                    f"Es *{nombre}* ({set_cod.upper()}, {grado}).\n\n"
+                    f"Es *{nombre}* ({edicion}, {grado}).\n\n"
                     f"❌ En este momento no tenemos copias en el stock local de la tienda."
                 )
 
             telegram_notif.enviar_mensaje(chat_id, mensaje)
+            self.recordar_foto(chat_id, caption, mensaje)
+
+    def recordar_foto(self, chat_id: int | str, caption: str, respuesta: str):
+        """Guarda el turno de la foto en la misma charla que usa el texto, para
+        que el jugador pueda seguir con un "sí, reservame una"."""
+        try:
+            recordar_turno(f"tg_{chat_id}", f"[Mandó una foto] {caption}".strip(), respuesta)
+        except Exception as e:
+            logger.warning(f"[URZA TELEGRAM] No pude guardar el turno de la foto: {e}")

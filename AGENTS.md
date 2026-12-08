@@ -27,10 +27,10 @@ No hay cuentas de jugador: el carrito se ata a la conversación (`thread_id`) y 
 - RAG de reglas: **Chroma** (`backend/reglas_db/`), embeddings `paraphrase-multilingual-MiniLM-L12-v2`, rerank `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`, juez = mismo ChatGroq.
 - RAG de lore: **Chroma** (`backend/lore_db/`, colección `lore_mtg`), mismos embeddings/rerank/ChatGroq reusados de `reglas.py`; corpus = intros de la **MTG Wiki** (`mtg.fandom.com`).
 - RAG de mazos: **Chroma** (`backend/mazos_db/`, colección `mazos_mtg`), mismos embeddings/rerank/ChatGroq reusados; corpus curado sobre curva de maná, bases de maná (Frank Karsten), arquetipos (Aggro/Midrange/Control/Combo/Tribal/Commander) y metodología de upgrades y cortes (`corpus_mazos.py`).
-- Visión por computadora: **Karn** (`backend/agentes/karn.py`), con Google Gemini 2.5 Flash (`google-genai`), para identificación de cartas + stock y análisis de mesa de juego + dictamen de jugadas junto a Ajani.
-- Voz y Audio (Telegram): Transcripción de mensajes de voz y notas de audio en `backend/agentes/voz.py` con Groq Whisper Large v3 (`whisper-large-v3`) con prompt contextual de MTG y fallback a Gemini 2.5 Flash, más refinamiento fonético de cartas con ChatGroq.
+- Visión por computadora: **Karn** (`backend/agentes/karn.py`), con Google Gemini 3.5 Flash-Lite (`google-genai`), para identificación de cartas + stock y análisis de mesa de juego + dictamen de jugadas junto a Ajani.
+- Voz y Audio (Telegram): Transcripción de mensajes de voz y notas de audio en `backend/agentes/voz.py` con Groq Whisper Large v3 (`whisper-large-v3`) con prompt contextual de MTG y fallback a Gemini 3.5 Flash-Lite, más refinamiento fonético de cartas con ChatGroq.
 - Bot de Telegram: `run_telegram_bot.py` en Long Polling integrado con LangGraph, soporte de grupos con diálogo fluido (3 min), menú nativo `/comandos` y notificaciones en tiempo real al dueño de la tienda.
-- Frontend: **React 19 + Vite 8**.
+- Frontend: **React 19 + Vite 8** + **TanStack Query**.
 - Datos: SQLite `backend/urza.db` mapeada con modelos Django ORM (`tienda.models`) e índices nativos, API de **Scryfall** (fichas, imágenes, impresiones), **dolarapi.com** (cotización). `backend/inventario.csv` sólo se usa para la importación inicial.
 
 ### Cómo levantarlo
@@ -43,7 +43,7 @@ Credenciales en **`backend/.env`** (gitignoreado): `GROQ_API_KEY` (obligatoria),
 ```
 - `GET /salud` → dice si el grafo se inicializó bien.
 - `GET /docs` → documentación OpenAPI interactiva (Swagger) provista por Django Ninja.
-- `GET /admin/` → panel administrativo nativo de **Django Admin** (usuario `admin`, clave `urza123`).
+- `GET /admin/` → panel administrativo nativo de **Django Admin** (la primera vez hay que crear sus tablas y tu usuario, parado en `backend/`: `..\.venv\Scripts\python.exe manage.py migrate` y después `..\.venv\Scripts\python.exe manage.py createsuperuser`; no toca las tablas de la tienda).
 - `POST /chat` `{thread_id, texto}` → respuesta del agente + herramientas usadas + carta (si habló de una) + `carrito` actualizado + `pedido` (texto del comprobante si en ese turno se confirmó la compra). Protegido con rate-limiting nativo de Django.
 - Carrito por charla: `GET/POST/DELETE /carrito/{thread_id}` (el POST recibe `{inventario_id, cantidad}`), `DELETE /carrito/{thread_id}/{item_id}`.
 - `GET /carta?nombre=` → ficha para la carta 3D, con `variantes` (una por grado/set) y precio en pesos.
@@ -121,7 +121,7 @@ backend/
 | `agentes/reglas.py` | **Ajani**, subagente juez (imports de torch/Chroma lazy; si faltan, `motivo_no_disponible` lo explica): traduce la pregunta a inglés → `similarity_search` (k=15) → rerank (k=6) → ChatGroq juez que cita números de regla. Expansión léxica ES→EN. |
 | `agentes/lore.py` | **Teferi**, subagente erudito de lore: mismo pipeline que `reglas.py` pero con `lore_db/` (colección `lore_mtg`); reutiliza sus singletons (`_traducir`, `_juez_llm`, embeddings, rerank). Cita los artículos de origen. |
 | `agentes/saheeli.py` | **Saheeli**, subagente constructora de mazos con RAG propio (`mazos_db/`, colección `mazos_mtg`): recupera teoría de curvas y arquetipos, analiza el inventario real y asesora cortes, sinergias y cartas recomendadas en stock con su precio. |
-| `agentes/karn.py` | **Karn**, subagente de visión por computadora (Gemini 2.5 Flash): identifica cartas físicas desde fotos y analiza campos de batalla, conectando con Ajani para dictamen de jugadas. |
+| `agentes/karn.py` | **Karn**, subagente de visión por computadora (Gemini 3.5 Flash-Lite): identifica cartas físicas desde fotos y analiza campos de batalla, conectando con Ajani para dictamen de jugadas. |
 | `ingesta/ingestar_reglas.py` | Descarga las Comprehensive Rules, las parte en chunks (1500 chars, overlap 200) con metadata `regla`/`titulo`/`seccion`, e indexa en Chroma. |
 | `ingesta/ingestar_lore.py` | ETL del lore **resumible**: baja la MTG Wiki (Fandom) con checkpoint en `backend/lore/` (`paginas.jsonl` append-only + `estado.json` + `ronda.json` con manifiesto por ronda), escaneando categorías raíz (BFS) y una lista curada de títulos; `--index` reconstruye `lore_db/` offline. |
 | `ingesta/ingestar_mazos.py` | Ingesta de teoría y arquetipos de mazos (`corpus_mazos.py`) a Chroma `mazos_db/`. Soporta flag `--rebuild`. |
@@ -150,12 +150,21 @@ Panel del vendedor (`vendedor.html` → `src/vendedor/`): `Panel.jsx` (entrada c
 cd backend
 uv run --with pytest python -m pytest tests -q
 ```
-~105 pruebas de integración contra la API real (FastAPI `TestClient`), sin red ni API key: copian el backend a una carpeta temporal con una base nueva por prueba, simulan Scryfall y dolarapi (`tests/falsos/red.py`, incluye fallas: sin red, timeout, 429, JSON roto) y reemplazan Groq por uno falso que sigue un guion (`tests/falsos/langchain_groq.py`) y **valida el historial como la API real** (un pedido de herramienta sin respuesta = error 400). Cubren inventario, alertas de precio, descuentos, carrito, retiros, pedidos (incluida la confirmación en paralelo de la última copia), propuestas, dashboard, configuración, que todo `/vendedor/*` pida clave, migraciones, una copia de `backend/urza.db` si existe, y el chat de punta a punta (compra completa, mazo, propuesta, reglas, fallas de Scryfall y de Groq, historial largo).
+245 pruebas de integración, sin red ni API key. Las que usan el fixture `cliente` corren dos veces: contra la API de Django (la que se usa) y contra la anterior de FastAPI (`api.py`); las de `test_django.py` (fotos, Telegram, `/admin/`) sólo contra Django. Cómo funcionan: copian el backend a una carpeta temporal con una base nueva por prueba, simulan Scryfall y dolarapi (`tests/falsos/red.py`, incluye fallas: sin red, timeout, 429, JSON roto) y reemplazan Groq por uno falso que sigue un guion (`tests/falsos/langchain_groq.py`) y **valida el historial como la API real** (un pedido de herramienta sin respuesta = error 400). Cubren inventario, alertas de precio, descuentos, carrito, retiros, pedidos (incluida la confirmación en paralelo de la última copia), propuestas, dashboard, configuración, que todo `/vendedor/*` pida clave, migraciones, una copia de `backend/urza.db` si existe, y el chat de punta a punta (compra completa, mazo, propuesta, reglas, fallas de Scryfall y de Groq, historial largo).
 
 Garantías que cubren las pruebas (no romper):
 - **Stock**: `_crear_pedido` corre dentro de `tienda._transaccion()` (`BEGIN IMMEDIATE`): dos confirmaciones a la vez no reservan la misma copia; las líneas repetidas de un pedido se suman; el carrito se relee dentro de la transacción (un doble clic no duplica el pedido). El dólar se refresca **antes** de abrir la transacción (refrescarlo adentro escribe desde otra conexión y se traba).
 - **Chat**: el `ToolNode` tiene `handle_tool_errors` (una herramienta que falla vuelve como mensaje, no corta el turno); `agent_sales._reparar` completa pedidos de herramienta sin respuesta y `_recortar` manda a Groq sólo los últimos `MAX_MENSAJES` (30) empezando en un mensaje del jugador; `sin_razonamiento` saca los `<think>…</think>` de Qwen3. `/chat` limita `texto` a 2000 caracteres.
 - **Planilla de venta**: el respaldo de `api.py` no actúa si en el turno se usaron reglas, lore, mazos, carrito o compra; "tengo X a N" sólo cuenta como venta si N parece un precio.
+- **Rutas de Django**: las que llevan un número van con `{int:...}`; si no, `/vendedor/inventario/borrar` y `/vendedor/pedidos/borrar` caen en la ruta de `{item_id}` / `{pedido_id}` y dan 405.
+- **Fotos**: el front las achica a 1600 px antes de mandarlas y Django acepta hasta 15 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`). Karn contesta sin pasar por el grafo, así que ese turno se guarda con `graph.recordar_turno` (web y Telegram) para que un "sí, sumala" tenga contexto.
+- **Gemini saturado**: `karn.generar` reintenta ante 500/503/504 y, si sigue (o no hay cupo, o retiraron el modelo), pasa al siguiente de `karn.MODELOS`. Lo usan Karn y el respaldo de audio de `voz.py`.
+- **Edición de la foto**: Karn lee set y número, y `cartas.impresion_de_foto` los valida contra las impresiones reales de Scryfall; la carta 3D muestra esa impresión (o la que vende la tienda, aclarando que es otra edición). `cartas.buscar` sólo mira el nombre: no usarlo solo para una foto.
+- **Precios**: en pesos van siempre como `ARS$ 1.500` (con `$` solo se confunde con dólares): `inventario.pesos()` en el backend y `pesos()` de `compartido/formato.js` en el front. `precio_ars` puede ser `None` (carta sin precio).
+- **Caché del front**: TanStack Query (`compartido/consultas.js`) en catálogo, buscador de propuestas, inventario, pedidos y dashboard. Se muestra lo último guardado y se vuelve a pedir por atrás. Al salir del panel se borra.
+- **Esqueletos de carga**: `compartido/Esqueleto.jsx` (`Imagen` para cualquier carta; reserva el lugar con `aspect-ratio`).
+- **Fotos en la tienda** (`tienda/fotos.js`): botón, arrastrar a cualquier parte o Ctrl+V. **Ruedita** (`tienda/ruedita.js`): scrollea la charla desde toda la página.
+- **Telegram**: el link del botón está en `compartido/enlaces.js` (`GRUPO`; vacío = abre el bot).
 - `base.conectar()` cierra la conexión al salir del `with` (antes quedaban abiertas hasta el recolector).
 - Un pedido (chat o manual) no puede incluir cartas sin precio. El mail de las propuestas sólo acepta caracteres comunes (misma regla en `FormPropuesta.jsx`). `inventario.csv` se lee como `utf-8-sig` (Excel le pone BOM).
 - Frontend: el catálogo se pide una vez al abrirse; en Configuración cada "Guardar" actualiza sólo su sección; `Confirmar` muestra el error si la acción falla.
@@ -216,7 +225,7 @@ Convención: cada feature con criterios de aceptación medibles y estado `[Imple
 - Comportamiento: comando Django `python manage.py run_telegram_bot` en modo Long Polling (ideal para ejecución local sin IP pública).
   - Jugadores: chatean con el grafo completo de Urza (`tg_{chat_id}`), Ajani, Teferi y Saheeli.
   - Visión con Karn: recepción de fotos para identificar cartas y stock, o fotos de mesa con dictamen de jugadas.
-  - Mensajes de Voz y Audio (STT): transcripción con Groq Whisper Large v3 (fallback Gemini 2.5 Flash), sesgo temático de MTG y corrector fonético con ChatGroq.
+  - Mensajes de Voz y Audio (STT): transcripción con Groq Whisper Large v3 (fallback Gemini 3.5 Flash-Lite), sesgo temático de MTG y corrector fonético con ChatGroq.
   - Grupos: soporte de menciones (`@UrzaTiendaBot`, alias `@urza`, `@urzabot`), comandos y ventana de conversación fluida de 3 minutos. Menú interactivo oficial (`/comandos`, `/ayuda`, `/ping`, `/estado`).
   - Dueño (`TELEGRAM_OWNER_ID`): comandos ejecutivos `/ventas`, `/pedidos`, `/alertas`.
 
@@ -269,7 +278,7 @@ Convención: cada feature con criterios de aceptación medibles y estado `[Imple
 
 **FE-10 · Visión por computadora con Karn** — **[Implementado]**
 - *Como* jugador, *quiero* enviar o sacar una foto de una carta física para consultar stock y precio, o una foto del campo de batalla para recibir dictamen de jugadas con el Juez Ajani.
-- Comportamiento: Karn (`karn.py`) usa Google Gemini 2.5 Flash multimodal (`google-genai`).
+- Comportamiento: Karn (`karn.py`) usa Google Gemini 3.5 Flash-Lite multimodal (`google-genai`).
   - **Reconocimiento de carta física**: identifica nombre en inglés y set, y consulta `consultar_stock_local` de la tienda informando disponibilidad inmediata.
   - **Análisis de mesa**: transcribe permanentes visibles, estados (giradas/enderezadas), maná disponible, y formula la consulta reglamentaria a Ajani (`consultar_reglas_mtg`) para dictaminar jugadas legales o recomendaciones estratégicas.
   - Front: botón de cámara y selector de archivos en `App.jsx`, con miniatura en preview y burbuja visual en el chat.

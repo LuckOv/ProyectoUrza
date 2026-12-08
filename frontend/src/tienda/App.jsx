@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from "react";
 
 import Abanico from "./Abanico.jsx";
 import Bolitas from "./Bolitas.jsx";
+import BotonTelegram from "./BotonTelegram.jsx";
 import Catalogo from "./Catalogo.jsx";
 import FormPropuesta from "./FormPropuesta.jsx";
 import Carrito from "./Carrito.jsx";
 import Carta3D from "./Carta3D.jsx";
 import * as api from "./api.js";
+import { achicarFoto, useSoltarYPegar } from "./fotos.js";
+import { useRueditaEnTodaLaPagina } from "./ruedita.js";
+import { consultas } from "../compartido/consultas.js";
 
 // El equipo de Urza: quién está detrás de cada respuesta.
 const EQUIPO = {
@@ -82,6 +86,13 @@ function IconoCarrito() {
   );
 }
 
+// Los agentes marcan lo importante con **asteriscos**: se muestra en negrita.
+function ConNegritas({ texto }) {
+  return String(texto ?? "").split(/\*\*(.+?)\*\*/gs).map((parte, i) => (
+    i % 2 ? <strong key={i}>{parte}</strong> : parte
+  ));
+}
+
 function trazaDe(herramientas) {
   if (!herramientas || herramientas.length === 0) return "";
   return herramientas
@@ -108,11 +119,18 @@ export default function App() {
   const [latido, setLatido] = useState(false);     // animación del ícono al sumar
 
   const finRef = useRef(null);
+  const centroRef = useRef(null);
+  const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
+  const entradaRef = useRef(null);
 
-  useEffect(() => {
-    finRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [mensajes, pensando]);
+  const irAlFinal = () => finRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  useEffect(() => { if (mensajes.length) irAlFinal(); }, [mensajes, pensando]);
+
+  // En el inicio scrollea la página entera (si la ventana es baja); charlando, los mensajes.
+  useRueditaEnTodaLaPagina(() => (
+    centroRef.current?.classList.contains("vacio") ? centroRef.current : scrollRef.current
+  ));
 
   useEffect(() => {
     if (!aviso) return;
@@ -125,19 +143,17 @@ export default function App() {
     setTimeout(() => setLatido(false), 600);
   }
 
-  function onSeleccionarFoto(e) {
-    const archivo = e.target.files?.[0];
+  async function adjuntar(archivo) {
     if (!archivo) return;
-    const lector = new FileReader();
-    lector.onload = () => {
-      setImagenAdjunta({
-        base64: lector.result,
-        nombre: archivo.name,
-      });
-    };
-    lector.readAsDataURL(archivo);
-    e.target.value = "";
+    try {
+      setImagenAdjunta({ base64: await achicarFoto(archivo), nombre: archivo.name });
+      setPanel(null);
+      entradaRef.current?.focus();      // para mandarla con Enter o escribir la pregunta
+    } catch {
+      setAviso("No pude abrir esa imagen. Probá con una foto JPG o PNG.");
+    }
   }
+  const arrastrando = useSoltarYPegar(adjuntar);
 
   // La carta puede estar en varias variantes (set y grado): el botón manda
   // la que el jugador eligió en el selector de la carta.
@@ -173,9 +189,7 @@ export default function App() {
     const foto = imagenAdjunta?.base64 || null;
     if ((!consulta && !foto) || pensando) return;
 
-    const textoVisible = consulta || (foto ? "📷 [Foto para que Karn analice]" : "");
-
-    setMensajes((m) => [...m, { rol: "jugador", texto: textoVisible, imagen: foto }]);
+    setMensajes((m) => [...m, { rol: "jugador", texto: consulta, imagen: foto }]);
     setEntrada("");
     setImagenAdjunta(null);
     setPensando(true);
@@ -198,6 +212,8 @@ export default function App() {
               agentes: data.agentes,
             },
       ]);
+      // Se confirmó una compra: cambió el stock, así que el catálogo guardado ya no sirve.
+      if (data.pedido) consultas.invalidateQueries({ queryKey: ["catalogo"] });
       // El agente pudo haber agregado, sacado o cerrado la compra: el
       // carrito que vuelve es la verdad.
       if (Array.isArray(data.carrito)) {
@@ -242,27 +258,24 @@ export default function App() {
       <img className="logo-magic" src="/logo-magic.png" alt="Magic: The Gathering" draggable="false" />
 
       <header className="barra-superior">
-        {/* El carrito sólo se muestra cuando hay algo adentro. */}
-        {unidades > 0 && (
-          <button
-            className={`carrito-boton${latido ? " latido" : ""}`}
-            onClick={() => { setAviso(""); setPanel("carrito"); }}
-            aria-label={`Carrito, ${unidades} cartas`}
-          >
-            <IconoCarrito />
-            <span className="carrito-cuenta">{unidades}</span>
-          </button>
-        )}
+        <button
+          className={`carrito-boton${latido ? " latido" : ""}`}
+          onClick={() => { setAviso(""); setPanel("carrito"); }}
+          aria-label={unidades ? `Carrito, ${unidades} ${unidades === 1 ? "carta" : "cartas"}` : "Carrito vacío"}
+        >
+          <IconoCarrito />
+          {unidades > 0 && <span className="carrito-cuenta">{unidades}</span>}
+        </button>
       </header>
 
-      <main className={vacio ? "centro vacio" : "centro"}>
+      <main ref={centroRef} className={vacio ? "centro vacio" : "centro"}>
         {/* Título de la tienda: grande al entrar, chico mientras se charla. */}
         <div className="titulo">
           <img className="titulo-logo" src="/titulo-deckwarden.png" alt="The Deckwarden" draggable="false" />
         </div>
         {vacio && <h1 className="hero">¿Qué carta estás buscando?</h1>}
 
-        <div className="scroll">
+        <div className="scroll" ref={scrollRef}>
           {mensajes.map((m, i) => {
             const traza = verTrazas ? trazaDe(m.herramientas) : "";
             return (
@@ -270,13 +283,16 @@ export default function App() {
                 {m.rol === "urza" && <QuienResponde agentes={m.agentes} />}
                 {m.imagen && (
                   <div className="mensaje-foto">
-                    <img src={m.imagen} alt="Foto enviada" />
+                    <img src={m.imagen} alt="Foto enviada" onLoad={i === mensajes.length - 1 ? irAlFinal : undefined} />
                   </div>
                 )}
-                <div className={`msg ${m.rol}`}>
-                  {m.texto}
-                  {traza && <div className="traza">{traza}</div>}
-                </div>
+                {/* Una foto sin texto va sola, sin globo. */}
+                {m.texto && (
+                  <div className={`msg ${m.rol}`}>
+                    {m.rol === "urza" ? <ConNegritas texto={m.texto} /> : m.texto}
+                    {traza && <div className="traza">{traza}</div>}
+                  </div>
+                )}
                 {m.carta && (
                   <Carta3D
                     carta={m.carta}
@@ -313,7 +329,7 @@ export default function App() {
 
           {pensando && (
             <div className="msg urza">
-              <span className="puntos">Urza está buscando</span>
+              <span className="puntos">Pensando</span>
             </div>
           )}
 
@@ -332,26 +348,32 @@ export default function App() {
           <input
             type="file"
             accept="image/*"
-            capture="environment"
             ref={fileInputRef}
             style={{ display: "none" }}
-            onChange={onSeleccionarFoto}
+            onChange={(e) => { adjuntar(e.target.files?.[0]); e.target.value = ""; }}
           />
           <button
             type="button"
             className="boton-camara"
             onClick={() => fileInputRef.current?.click()}
             disabled={pensando}
-            title="Sacar foto o subir imagen para Karn"
-            aria-label="Cámara o foto"
+            aria-label="Subir o sacar una foto"
+            aria-describedby="ayuda-foto"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
               <circle cx="12" cy="13" r="4" />
             </svg>
           </button>
+          <div className="ayuda-foto" id="ayuda-foto" role="tooltip">
+            <strong>Mostrale una foto a Karn</strong>
+            <span><b>Una carta:</b> te dice cuál es y si la tenemos.</span>
+            <span><b>Tu mesa de juego:</b> preguntale si una jugada es válida.</span>
+            <small>También podés arrastrar la imagen o pegarla con Ctrl+V.</small>
+          </div>
           <input
             className="entrada"
+            ref={entradaRef}
             value={entrada}
             placeholder={imagenAdjunta ? "Preguntá sobre esta foto o enviala para identificarla..." : "Preguntá lo que quieras o sacá una foto..."}
             maxLength={2000}
@@ -384,6 +406,7 @@ export default function App() {
                 </button>
               </li>
             ))}
+            <li className="sugerencias-telegram"><BotonTelegram conTexto /></li>
           </ul>
         )}
 
@@ -394,12 +417,21 @@ export default function App() {
                      onChange={(e) => setVerTrazas(e.target.checked)} />
               Mostrar qué herramientas usó
             </label>
-            <button className="ofrecer-carta" onClick={() => abrirPropuesta()} disabled={pensando}>
-              Ofrecer una carta a la tienda
-            </button>
+            <div className="pie-acciones">
+              <button className="ofrecer-carta" onClick={() => abrirPropuesta()} disabled={pensando}>
+                Ofrecer una carta a la tienda
+              </button>
+              <BotonTelegram />
+            </div>
           </div>
         )}
       </main>
+
+      {arrastrando && (
+        <div className="soltar" aria-hidden="true">
+          <p>Soltá la imagen para que Karn la mire</p>
+        </div>
+      )}
 
       {aviso && <p className="aviso" role="status">{aviso}</p>}
 
